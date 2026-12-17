@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+config.local.js
+*.secret.*
+
+.DS_Store
+Thumbs.db
+node_modules/
+dist/

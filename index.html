@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>1v1 Mini Games Hub</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="app-header">
+      <div class="header-left">
+        <button id="btn-back-lobby" type="button" class="btn btn-ghost btn-sm" hidden>
+          ロビーへ
+        </button>
+        <span id="room-badge" class="room-badge" hidden>ROOM: ----</span>
+      </div>
+      <div class="header-center">
+        <span id="turn-indicator" class="turn-pill">待機中</span>
+      </div>
+      <div class="header-right">
+        <span id="player-badge" class="player-badge">未入室</span>
+      </div>
+    </header>
+
+    <main id="main-content" class="app-main">
+      <section id="lobby-view" class="panel">
+        <h1 class="panel-title">対戦ロビー</h1>
+        <p class="panel-sub">6桁のルームコードで1対1対戦を開始します</p>
+
+        <div class="form-group">
+          <label for="player-name-input" class="field-label">表示名（1〜16文字）</label>
+          <input
+            id="player-name-input"
+            type="text"
+            class="text-input"
+            maxlength="16"
+            placeholder="例: プレイヤーA"
+            autocomplete="nickname"
+          />
+        </div>
+
+        <div class="lobby-actions">
+          <button id="btn-create-room" type="button" class="btn btn-primary">
+            新しい部屋を作る
+          </button>
+
+          <div class="join-row">
+            <input
+              id="room-code-input"
+              type="text"
+              class="text-input code-input"
+              maxlength="6"
+              placeholder="6桁コード"
+              inputmode="latin"
+            />
+            <button id="btn-join-room" type="button" class="btn btn-secondary">
+              入室する
+            </button>
+          </div>
+        </div>
+
+        <div id="room-dashboard" class="room-dashboard" hidden>
+          <div class="room-info-bar">
+            <div>
+              <div class="muted-label">現在のルームコード</div>
+              <div id="active-room-code" class="code-display">------</div>
+            </div>
+            <button id="btn-copy-code" type="button" class="btn btn-ghost btn-sm">
+              コードコピー
+            </button>
+          </div>
+
+          <div class="players-status">
+            <div class="player-slot">
+              <span class="slot-tag">P1</span>
+              <span id="p1-name-display" class="slot-name">未参加</span>
+            </div>
+            <span class="vs-divider">VS</span>
+            <div class="player-slot">
+              <span class="slot-tag">P2</span>
+              <span id="p2-name-display" class="slot-name">待機中...</span>
+            </div>
+          </div>
+
+          <div class="game-select-section">
+            <h2 class="section-heading">遊ぶゲームを選択</h2>
+            <div class="game-list">
+              <button type="button" class="game-card" data-game="mine">
+                <span class="game-title">ブラインド・マイン</span>
+                <span class="game-desc">16マス＆パス（残2回）の爆弾チキンレース</span>
+              </button>
+              <button type="button" class="game-card" data-game="fifteen">
+                <span class="game-title">15の呪い</span>
+                <span class="game-desc">1〜5の同時出し＆同数キャリーオーバー心理戦</span>
+              </button>
+              <button type="button" class="game-card" data-game="word">
+                <span class="game-title">ワード・スナイパー</span>
+                <span class="game-desc">お題条件付きスピードしりとり</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="game-view" class="panel" hidden>
+        <div id="game-mount" class="game-mount"></div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -5,66 +5,108 @@ import {
   set,
   get,
   update,
-  onValue
+  onValue,
+  goOnline
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 let db = null;
 
 export function initRealtimeDb(firebaseConfig) {
-  if (!firebaseConfig?.databaseURL) {
-    throw new Error("databaseURL が未設定です。");
-  }
-  const cleanConfig = {
-    ...firebaseConfig,
-    databaseURL: firebaseConfig.databaseURL.replace(/\/+$/, "")
-  };
-  const app = initializeApp(cleanConfig);
+  const app = initializeApp(firebaseConfig);
   db = getDatabase(app);
   return db;
 }
 
-export async function createRoomInDb(roomCode, p1Name) {
-  const roomRef = ref(db, `rooms/${roomCode}`);
+function ensureDb() {
+  if (!db) {
+    throw new Error("Firebase Realtime Database が初期化されていません。");
+  }
+  return db;
+}
+
+export async function createRoomInDb(roomCode, playerName) {
+  const database = ensureDb();
+  const roomRef = ref(database, `rooms/${roomCode}`);
   await set(roomRef, {
-    createdAt: Date.now(),
     game: "none",
     players: {
-      p1: { name: p1Name }
+      p1: { name: playerName }
     },
-    state: null
+    state: null,
+    updatedAt: Date.now()
   });
 }
 
-export async function joinRoomInDb(roomCode, p2Name) {
-  const roomRef = ref(db, `rooms/${roomCode}`);
+export async function joinRoomInDb(roomCode, playerName) {
+  const database = ensureDb();
+  const roomRef = ref(database, `rooms/${roomCode}`);
   const snap = await get(roomRef);
+
   if (!snap.exists()) {
-    return { ok: false, reason: "ルームが見つかりません。" };
+    return { ok: false, reason: "そのルームコードの部屋は見つかりませんでした。" };
   }
-  const data = snap.val();
-  if (data.players?.p2?.name && data.players.p2.name !== p2Name) {
-    return { ok: false, reason: "このルームはすでに2人参加中です。" };
+
+  const data = snap.val() || {};
+  const players = data.players || {};
+
+  if (players.p2 && players.p2.name) {
+    return {
+      ok: false,
+      reason: "このルームはすでに満員です（P1・P2が参加中）。"
+    };
   }
-  await update(ref(db, `rooms/${roomCode}/players/p2`), {
-    name: p2Name
+
+  await set(ref(database, `rooms/${roomCode}/players/p2`), {
+    name: playerName
   });
+  await update(roomRef, { updatedAt: Date.now() });
   return { ok: true };
 }
 
-export async function setRoomGame(roomCode, gameKey, initialState = null) {
-  await update(ref(db, `rooms/${roomCode}`), {
-    game: gameKey,
-    state: initialState
+export async function fetchRoomOnce(roomCode) {
+  const database = ensureDb();
+  const snap = await get(ref(database, `rooms/${roomCode}`));
+  return snap.exists() ? snap.val() : null;
+}
+
+export async function setRoomGame(roomCode, game, state) {
+  const database = ensureDb();
+  await update(ref(database, `rooms/${roomCode}`), {
+    game,
+    state: state ?? null,
+    updatedAt: Date.now()
   });
 }
 
-export async function updateGameState(roomCode, nextState) {
-  await set(ref(db, `rooms/${roomCode}/state`), nextState);
+export async function updateGameState(roomCode, state) {
+  const database = ensureDb();
+  await update(ref(database, `rooms/${roomCode}`), {
+    state: state ?? null,
+    updatedAt: Date.now()
+  });
 }
 
-export function subscribeRoom(roomCode, callback) {
-  const roomRef = ref(db, `rooms/${roomCode}`);
-  return onValue(roomRef, (snap) => {
-    callback(snap.exists() ? snap.val() : null);
+export function subscribeRoom(roomCode, onData) {
+  const database = ensureDb();
+  const roomRef = ref(database, `rooms/${roomCode}`);
+  return onValue(roomRef, (snapshot) => {
+    onData(snapshot.exists() ? snapshot.val() : null);
   });
+}
+
+export function subscribeConnection(onStatusChange) {
+  const database = ensureDb();
+  const connRef = ref(database, ".info/connected");
+  return onValue(connRef, (snapshot) => {
+    onStatusChange(Boolean(snapshot.val()));
+  });
+}
+
+export function forceReconnect() {
+  if (!db) return;
+  try {
+    goOnline(db);
+  } catch (err) {
+    console.warn("goOnline failed:", err);
+  }
 }

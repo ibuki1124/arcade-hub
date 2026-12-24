@@ -3,109 +3,174 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>1v1 Mini Games Hub</title>
+  <title>ARCADE HUB | 1v1 対戦ミニゲーム</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Maru+Gothic:wght@500;700;900&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="app" class="app-shell">
     <header class="app-header">
-      <div class="header-left">
-        <button id="btn-back-lobby" type="button" class="btn btn-ghost btn-sm" hidden>
-          ロビーへ
-        </button>
-        <span id="room-badge" class="room-badge" hidden>ROOM: ----</span>
+      <div class="header-top-row">
+        <div class="header-left">
+          <button id="btn-back-lobby" type="button" class="btn btn-ghost btn-sm" hidden>
+            ◀ ロビー
+          </button>
+          <span id="room-badge" class="room-badge" hidden>ROOM: ----</span>
+        </div>
+
+        <div class="header-right">
+          <span id="conn-badge" class="conn-badge is-connecting" title="通信状態">
+            <span class="conn-dot"></span>
+            <span id="conn-text">接続中</span>
+          </span>
+          <button
+            id="btn-sound-toggle"
+            type="button"
+            class="icon-btn"
+            aria-label="効果音のオン・オフ"
+            title="効果音 ON/OFF"
+          >
+            🔊
+          </button>
+          <span id="player-badge" class="player-badge">未入室</span>
+        </div>
       </div>
-      <div class="header-center">
-        <span id="turn-indicator" class="turn-pill">待機中</span>
-      </div>
-      <div class="header-right">
-        <span id="player-badge" class="player-badge">未入室</span>
+
+      <div class="header-turn-row">
+        <span id="turn-indicator" class="turn-pill">対戦ロビー待機中</span>
       </div>
     </header>
 
+    <div id="reconnect-banner" class="reconnect-banner" role="alert" hidden>
+      通信が不安定です。自動再接続しています…
+    </div>
+
     <main id="main-content" class="app-main">
       <section id="lobby-view" class="panel">
-        <h1 class="panel-title">対戦ロビー</h1>
-        <p class="panel-sub">6桁のルームコードで1対1対戦を開始します</p>
-
-        <div class="form-group">
-          <label for="player-name-input" class="field-label">表示名（1〜16文字）</label>
-          <input
-            id="player-name-input"
-            type="text"
-            class="text-input"
-            maxlength="16"
-            placeholder="例: プレイヤーA"
-            autocomplete="nickname"
-          />
+        <div class="hero-brand">
+          <span class="hero-kicker">1v1 PARTY BATTLE</span>
+          <h1 class="panel-title">ARCADE HUB</h1>
+          <p class="panel-sub">6桁コードですぐ決着！スマホ1対1ミニゲーム集</p>
         </div>
 
-        <div class="lobby-actions">
-          <button id="btn-create-room" type="button" class="btn btn-primary">
-            新しい部屋を作る
-          </button>
-
-          <div class="join-row">
+        <div id="entry-controls" class="entry-controls">
+          <div class="form-group">
+            <label for="player-name-input" class="field-label">プレイヤー名（1〜16文字）</label>
             <input
-              id="room-code-input"
+              id="player-name-input"
               type="text"
-              class="text-input code-input"
-              maxlength="6"
-              placeholder="6桁コード"
-              inputmode="latin"
+              class="text-input"
+              maxlength="16"
+              placeholder="例: プレイヤーA"
+              autocomplete="nickname"
             />
-            <button id="btn-join-room" type="button" class="btn btn-secondary">
-              入室する
+          </div>
+
+          <div class="lobby-actions">
+            <button id="btn-create-room" type="button" class="btn btn-primary btn-lg">
+              ★ 新しい部屋を作る
             </button>
+
+            <div class="or-divider"><span>またはコードで参加</span></div>
+
+            <div class="join-row">
+              <input
+                id="room-code-input"
+                type="text"
+                class="text-input code-input"
+                maxlength="6"
+                placeholder="6桁コード"
+                inputmode="latin"
+              />
+              <button id="btn-join-room" type="button" class="btn btn-secondary">
+                入室する
+              </button>
+            </div>
           </div>
         </div>
 
         <div id="room-dashboard" class="room-dashboard" hidden>
           <div class="room-info-bar">
-            <div>
-              <div class="muted-label">現在のルームコード</div>
+            <div class="room-code-wrap">
+              <div class="muted-label">ROOM CODE</div>
               <div id="active-room-code" class="code-display">------</div>
             </div>
-            <button id="btn-copy-code" type="button" class="btn btn-ghost btn-sm">
-              コードコピー
-            </button>
+            <div class="room-info-actions">
+              <button id="btn-copy-code" type="button" class="btn btn-yellow btn-sm">
+                コードコピー
+              </button>
+              <button id="btn-copy-link" type="button" class="btn btn-ghost btn-sm">
+                招待URL
+              </button>
+            </div>
           </div>
 
           <div class="players-status">
-            <div class="player-slot">
+            <div class="player-slot slot-p1">
               <span class="slot-tag">P1</span>
               <span id="p1-name-display" class="slot-name">未参加</span>
             </div>
             <span class="vs-divider">VS</span>
-            <div class="player-slot">
+            <div class="player-slot slot-p2">
               <span class="slot-tag">P2</span>
               <span id="p2-name-display" class="slot-name">待機中...</span>
             </div>
           </div>
 
           <div class="game-select-section">
-            <h2 class="section-heading">遊ぶゲームを選択</h2>
+            <h2 class="section-heading">SELECT GAME</h2>
             <div class="game-list">
               <button type="button" class="game-card" data-game="mine">
-                <span class="game-title">ブラインド・マイン</span>
-                <span class="game-desc">16マス＆パス（残2回）の爆弾チキンレース</span>
+                <div class="game-card-icon">💣</div>
+                <div class="game-card-body">
+                  <div class="game-card-top">
+                    <span class="game-title">ブラインド・マイン</span>
+                    <span class="game-tag tag-mine">チキンレース</span>
+                  </div>
+                  <span class="game-desc">16マス＆パス2回の爆弾回避バトル</span>
+                </div>
               </button>
+
               <button type="button" class="game-card" data-game="fifteen">
-                <span class="game-title">15の呪い</span>
-                <span class="game-desc">1〜5の同時出し＆同数キャリーオーバー心理戦</span>
+                <div class="game-card-icon">🃏</div>
+                <div class="game-card-body">
+                  <div class="game-card-top">
+                    <span class="game-title">15の呪い</span>
+                    <span class="game-tag tag-fifteen">心理戦</span>
+                  </div>
+                  <span class="game-desc">1〜5の同時出し＆同数キャリーオーバー</span>
+                </div>
               </button>
+
               <button type="button" class="game-card" data-game="word">
-                <span class="game-title">ワード・スナイパー</span>
-                <span class="game-desc">お題条件付きスピードしりとり</span>
+                <div class="game-card-icon">🎯</div>
+                <div class="game-card-body">
+                  <div class="game-card-top">
+                    <span class="game-title">ワード・スナイパー</span>
+                    <span class="game-tag tag-word">しりとり</span>
+                  </div>
+                  <span class="game-desc">毎回変わるお題付きスピードしりとり</span>
+                </div>
               </button>
             </div>
+          </div>
+
+          <div class="room-footer-actions">
+            <button id="btn-leave-room" type="button" class="btn btn-danger-outline btn-sm">
+              この部屋から退出する
+            </button>
           </div>
         </div>
 
         <p id="status-message" class="status-message" role="status" aria-live="polite"></p>
       </section>
 
-      <section id="game-view" class="panel" hidden>
+      <section id="game-view" class="panel panel-game" hidden>
         <div id="game-mount" class="game-mount"></div>
       </section>
     </main>

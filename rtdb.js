@@ -86,6 +86,14 @@ export async function updateGameState(roomCode, state) {
   });
 }
 
+export async function updateGameSubState(roomCode, subPath, partialData) {
+  const database = ensureDb();
+  const targetPath = subPath
+    ? `rooms/${roomCode}/state/${subPath}`
+    : `rooms/${roomCode}/state`;
+  await update(ref(database, targetPath), partialData);
+}
+
 export function subscribeRoom(roomCode, onData) {
   const database = ensureDb();
   const roomRef = ref(database, `rooms/${roomCode}`);

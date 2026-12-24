@@ -58,7 +58,7 @@ body {
   gap: 12px;
 }
 
-/* ===== ヘッダー（2段アーケードステータスバー） ===== */
+/* ===== ヘッダー ===== */
 .app-header {
   display: flex;
   flex-direction: column;
@@ -222,7 +222,6 @@ body {
   50% { transform: scale(1.015); }
 }
 
-/* 再接続バナー */
 .reconnect-banner {
   padding: 10px 12px;
   text-align: center;
@@ -251,7 +250,6 @@ body {
   box-shadow: var(--shadow-lg);
 }
 
-/* ロビーロゴ */
 .hero-brand {
   text-align: center;
   margin-bottom: 16px;
@@ -295,7 +293,7 @@ body {
   letter-spacing: 0.04em;
 }
 
-/* ===== フォーム & 物理ボタン ===== */
+/* ===== フォーム & ボタン ===== */
 .form-group {
   display: flex;
   flex-direction: column;
@@ -383,7 +381,6 @@ body {
   flex-shrink: 0;
 }
 
-/* 押しごたえのあるゲームボタン */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -493,7 +490,6 @@ body {
   color: var(--ink);
 }
 
-/* P1 VS P2 カード */
 .players-status {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -557,7 +553,7 @@ body {
   padding: 0 2px;
 }
 
-/* ===== ゲーム選択カセットカード ===== */
+/* ===== ゲーム選択カード ===== */
 .game-select-section {
   display: flex;
   flex-direction: column;
@@ -618,6 +614,10 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
+.game-card[data-game="puyotet"] .game-card-icon {
+  background: #ddd6fe;
+}
+
 .game-card[data-game="mine"] .game-card-icon {
   background: #fecaca;
 }
@@ -658,6 +658,10 @@ body {
   border-radius: 999px;
   border: 1.5px solid var(--ink);
   color: var(--ink);
+}
+
+.tag-puyotet {
+  background: #c4b5fd;
 }
 
 .tag-mine {
@@ -758,7 +762,7 @@ body {
   color: var(--ink);
 }
 
-/* ===== ブラインド・マイン（爆弾スイッチ盤面） ===== */
+/* ===== ブラインド・マイン ===== */
 .mine-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -833,7 +837,7 @@ body {
   80% { transform: translateX(4px) rotate(3deg); }
 }
 
-/* ===== 15の呪い（トランプ風カード手札） ===== */
+/* ===== 15の呪い ===== */
 .card-hand {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -900,10 +904,10 @@ body {
   cursor: not-allowed;
 }
 
-/* ===== ワード・スナイパー（警告ストライプお題＋履歴） ===== */
+/* ===== ワード・スナイパー ===== */
 .prompt-box {
   position: relative;
-  padding: 16px 14px;
+  padding: 22px 14px 16px;
   text-align: center;
   background: #fffbeb;
   border: 3px solid var(--ink);
@@ -919,7 +923,6 @@ body {
   background-size: 100% 8px;
   background-repeat: no-repeat;
   background-position: top left;
-  padding-top: 22px;
 }
 
 .word-history {
@@ -944,6 +947,275 @@ body {
 .word-history .word-item:first-child {
   background: #dcfce7;
   box-shadow: var(--shadow-sm);
+}
+
+/* ===== ぷよテトVS 専用UI ===== */
+.pt-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pt-select-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pt-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pt-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 8px;
+  background: var(--surface-sub);
+  border: 2.5px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: transform 0.08s ease, background-color 0.12s;
+}
+
+.pt-mode-btn.is-active {
+  background: var(--yellow);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.pt-mode-emoji {
+  font-size: 1.8rem;
+}
+
+.pt-mode-name {
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.pt-mode-info {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.pt-ready-board {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pt-ready-card {
+  padding: 10px 8px;
+  text-align: center;
+  background: var(--surface-sub);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-md);
+}
+
+.pt-ready-mode {
+  margin-top: 4px;
+  font-weight: 900;
+  font-size: 0.9rem;
+}
+
+.pt-ready-status {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: var(--ink-muted);
+}
+
+.pt-ready-status.is-ok {
+  color: var(--green-dark);
+}
+
+.pt-select-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pt-play-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pt-hud-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+
+.pt-hud-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  background: var(--surface-sub);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+}
+
+.pt-hud-val {
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.pt-hud-val.is-danger {
+  color: var(--red-dark);
+  animation: blinkDot 0.7s infinite;
+}
+
+.pt-arena {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.pt-main-wrap {
+  position: relative;
+  flex: 0 0 auto;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+  background: #18181b;
+}
+
+.pt-main-canvas {
+  display: block;
+  width: 212px;
+  height: auto;
+}
+
+.pt-callout {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 0.95rem;
+  color: var(--ink);
+  background: var(--yellow);
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pt-callout.is-pop {
+  animation: popResult 0.22s ease-out;
+}
+
+.pt-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 96px;
+  flex-shrink: 0;
+}
+
+.pt-side-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: var(--surface-sub);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+.pt-side-box canvas {
+  display: block;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink);
+}
+
+.pt-side-label {
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 0.68rem;
+  color: var(--ink);
+}
+
+.pt-opp-action {
+  min-height: 1.1em;
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: var(--red-dark);
+  text-align: center;
+}
+
+.pt-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.pt-pad-group {
+  display: flex;
+  gap: 6px;
+}
+
+.pt-pad-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Dela Gothic One", sans-serif;
+  font-size: 1.1rem;
+  color: var(--ink);
+  background: #ffffff;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pt-pad-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+  background: var(--yellow);
+}
+
+.pt-pad-rot {
+  background: #dbeafe;
+}
+
+.pt-pad-drop {
+  background: #fee2e2;
+}
+
+.pt-pad-hold {
+  background: #fef08a;
+}
+
+.pt-key-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
 }
 
 /* ===== 勝敗バナー ===== */
@@ -979,7 +1251,7 @@ body {
   }
 
   .panel {
-    padding: 16px 12px;
+    padding: 14px 10px;
   }
 
   .panel-title {
@@ -988,6 +1260,20 @@ body {
 
   .code-display {
     font-size: 1.35rem;
+  }
+
+  .pt-main-canvas {
+    width: 196px;
+  }
+
+  .pt-side-col {
+    width: 88px;
+  }
+
+  .pt-pad-btn {
+    width: 40px;
+    height: 42px;
+    font-size: 1rem;
   }
 
   .mine-grid {

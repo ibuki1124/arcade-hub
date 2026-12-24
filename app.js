@@ -11,6 +11,7 @@ import {
   fetchRoomOnce,
   setRoomGame,
   updateGameState,
+  updateGameSubState,
   subscribeRoom,
   subscribeConnection,
   forceReconnect
@@ -18,10 +19,11 @@ import {
 import { createInitialMineState, renderMineGame } from "./game-mine.js";
 import { createInitialFifteenState, renderFifteenGame } from "./game-fifteen.js";
 import { createInitialWordState, renderWordGame } from "./game-word.js";
+import { createInitialPuyotetState, mountPuyotetGame } from "./game-puyotet.js";
 
 const SESSION_KEY = "arcade_hub_session_v1";
 const SOUND_KEY = "arcade_hub_sound_v1";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12時間
+const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 
 let firebaseConfig = null;
 let dbReady = false;
@@ -78,13 +80,21 @@ function playTone(freq, duration, type = "triangle", gainPeak = 0.08, delay = 0)
   }
 }
 
+const CHAIN_SCALE = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5];
+
 const sfx = {
   tap() {
-    playTone(520, 0.06, "triangle", 0.06);
+    playTone(520, 0.05, "triangle", 0.05);
   },
   confirm() {
     playTone(523.25, 0.07, "square", 0.045, 0);
     playTone(783.99, 0.11, "square", 0.045, 0.05);
+  },
+  chain(level = 1) {
+    const idx = Math.max(0, Math.min(CHAIN_SCALE.length - 1, level - 1));
+    const freq = CHAIN_SCALE[idx];
+    playTone(freq, 0.11, "triangle", 0.08, 0);
+    playTone(freq * 1.25, 0.12, "sine", 0.06, 0.06);
   },
   myTurn() {
     playTone(659.25, 0.08, "triangle", 0.06, 0);
@@ -164,6 +174,7 @@ const appState = {
   isConnected: false,
   wasMyTurn: false,
   prevFinishedKey: null,
+  activeRealtime: null, // { key, instance }
   roomData: {
     game: "none",
     players: {},
@@ -228,10 +239,22 @@ function updateConnectionUI(connected) {
   }
 }
 
+function destroyActiveRealtime() {
+  if (appState.activeRealtime) {
+    try {
+      appState.activeRealtime.instance.destroy();
+    } catch {
+      // ignore
+    }
+    appState.activeRealtime = null;
+  }
+}
+
 function getInitialStateForGame(gameKey) {
   if (gameKey === "mine") return createInitialMineState();
   if (gameKey === "fifteen") return createInitialFifteenState();
   if (gameKey === "word") return createInitialWordState();
+  if (gameKey === "puyotet") return createInitialPuyotetState();
   return null;
 }
 
@@ -245,13 +268,15 @@ function checkGameSoundTriggers() {
   }
 
   let winnerRole = null;
-  if (game === "mine" || game === "fifteen") {
+  if (game === "mine" || game === "fifteen" || game === "puyotet") {
     winnerRole = st.winner || null;
   } else if (game === "word" && st.loser) {
     winnerRole = st.loser === "p1" ? "p2" : "p1";
   }
 
-  const finishedKey = winnerRole ? `${game}:${winnerRole}:${st.round ?? ""}:${st.reason ?? ""}:${st.loseReason ?? ""}` : null;
+  const finishedKey = winnerRole
+    ? `${game}:${winnerRole}:${st.matchId ?? ""}:${st.round ?? ""}:${st.reason ?? ""}:${st.loseReason ?? ""}`
+    : null;
   if (finishedKey && finishedKey !== appState.prevFinishedKey) {
     appState.prevFinishedKey = finishedKey;
     if (winnerRole === appState.role) {
@@ -266,6 +291,8 @@ function checkGameSoundTriggers() {
   if (!finishedKey) {
     appState.prevFinishedKey = null;
   }
+
+  if (game === "puyotet") return;
 
   let isMyTurnNow = false;
   if (game === "mine" || game === "word") {
@@ -300,7 +327,7 @@ function renderTurnPill() {
     return;
   }
 
-  const finished = Boolean(st?.winner || st?.loser);
+  const finished = Boolean(st?.winner || st?.loser || st?.phase === "finished");
   els.turnIndicator.classList.toggle("is-finished", finished);
 
   if (finished) {
@@ -309,7 +336,11 @@ function renderTurnPill() {
     return;
   }
 
-  if (game === "mine" || game === "word") {
+  if (game === "puyotet") {
+    const playing = st?.phase === "playing";
+    els.turnIndicator.textContent = playing ? "⚡ REALTIME BATTLE!" : "🧩 スタイルを選んで準備OK";
+    els.turnIndicator.classList.toggle("is-my-turn", playing);
+  } else if (game === "mine" || game === "word") {
     const isMyTurn = st?.turn === appState.role;
     els.turnIndicator.textContent = isMyTurn ? "🔥 YOUR TURN（あなたの番）" : "⏳ 相手の操作を待っています";
     els.turnIndicator.classList.toggle("is-my-turn", Boolean(isMyTurn));
@@ -344,6 +375,7 @@ function renderAll() {
   checkGameSoundTriggers();
 
   if (!inRoom || game === "none") {
+    destroyActiveRealtime();
     els.lobbyView.hidden = false;
     els.gameView.hidden = true;
     els.entryControls.hidden = inRoom;
@@ -358,9 +390,10 @@ function renderAll() {
   els.gameView.hidden = false;
 
   const ctx = {
-    state: appState.roomData.state,
+    state: appState.roomData.state || getInitialStateForGame(game),
     myRole: appState.role,
     players: appState.roomData.players || {},
+    sfx,
     onCommit: async (nextState) => {
       sfx.tap();
       appState.roomData.state = nextState;
@@ -373,13 +406,30 @@ function renderAll() {
           setStatus("送信に失敗しました。再接続後に自動で同期されます。", true);
         }
       }
+    },
+    onCommitSub: async (subPath, partialData) => {
+      if (dbReady && appState.roomCode) {
+        try {
+          await updateGameSubState(appState.roomCode, subPath, partialData);
+        } catch (err) {
+          console.error("部分同期エラー:", err);
+        }
+      }
     }
   };
 
-  if (!ctx.state) {
-    ctx.state = getInitialStateForGame(game);
+  if (game === "puyotet") {
+    if (appState.activeRealtime?.key === "puyotet") {
+      appState.activeRealtime.instance.update(ctx);
+    } else {
+      destroyActiveRealtime();
+      const instance = mountPuyotetGame(els.gameMount, ctx);
+      appState.activeRealtime = { key: "puyotet", instance };
+    }
+    return;
   }
 
+  destroyActiveRealtime();
   if (game === "mine") {
     renderMineGame(els.gameMount, ctx);
   } else if (game === "fifteen") {
@@ -435,7 +485,6 @@ async function tryAutoRestore() {
     els.playerNameInput.value = saved.playerName;
   }
 
-  // URLに別のルームコードが指定されている場合は自動入力してすぐ入室できるようにする
   if (isValidRoomCode(urlRoom) && (!saved || saved.roomCode !== urlRoom)) {
     els.roomCodeInput.value = urlRoom;
     setStatus(`招待ルーム ${urlRoom} が入力されています。名前を入れて「入室する」を押してください。`);
@@ -557,6 +606,7 @@ els.btnCopyLink.addEventListener("click", async () => {
 
 els.btnLeaveRoom.addEventListener("click", () => {
   sfx.tap();
+  destroyActiveRealtime();
   if (appState.unsubscribe) {
     appState.unsubscribe();
     appState.unsubscribe = null;
@@ -590,6 +640,7 @@ document.querySelectorAll(".game-card").forEach((btn) => {
 
 els.btnBackLobby.addEventListener("click", async () => {
   sfx.tap();
+  destroyActiveRealtime();
   appState.roomData.game = "none";
   appState.roomData.state = null;
   renderAll();

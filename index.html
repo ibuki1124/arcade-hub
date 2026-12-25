@@ -55,7 +55,7 @@
         <div class="hero-brand">
           <span class="hero-kicker">1v1 PARTY BATTLE</span>
           <h1 class="panel-title">ARCADE HUB</h1>
-          <p class="panel-sub">6桁コードですぐ決着！スマホ1対1ミニゲーム集</p>
+          <p class="panel-sub">対人オンライン＆CPU対戦対応！スマホ1対1ミニゲーム集</p>
         </div>
 
         <div id="entry-controls" class="entry-controls">
@@ -71,12 +71,26 @@
             />
           </div>
 
+          <div class="cpu-entry-box">
+            <div class="cpu-entry-head">
+              <span class="cpu-entry-title">🤖 1人でCPUと対戦（無料・即プレイ）</span>
+            </div>
+            <div class="cpu-diff-row" role="group" aria-label="CPU難易度">
+              <button type="button" class="cpu-diff-btn" data-level="easy">🐣 よわい</button>
+              <button type="button" class="cpu-diff-btn is-active" data-level="normal">🤖 ふつう</button>
+              <button type="button" class="cpu-diff-btn" data-level="hard">😈 つよい</button>
+            </div>
+            <button id="btn-start-cpu" type="button" class="btn btn-yellow btn-lg">
+              🤖 CPU対戦をはじめる
+            </button>
+          </div>
+
+          <div class="or-divider"><span>または オンラインで2人対戦</span></div>
+
           <div class="lobby-actions">
             <button id="btn-create-room" type="button" class="btn btn-primary btn-lg">
               ★ 新しい部屋を作る
             </button>
-
-            <div class="or-divider"><span>またはコードで参加</span></div>
 
             <div class="join-row">
               <input
@@ -95,7 +109,7 @@
         </div>
 
         <div id="room-dashboard" class="room-dashboard" hidden>
-          <div class="room-info-bar">
+          <div id="room-info-bar" class="room-info-bar">
             <div class="room-code-wrap">
               <div class="muted-label">ROOM CODE</div>
               <div id="active-room-code" class="code-display">------</div>
@@ -107,6 +121,15 @@
               <button id="btn-copy-link" type="button" class="btn btn-ghost btn-sm">
                 招待URL
               </button>
+            </div>
+          </div>
+
+          <div id="cpu-mode-bar" class="cpu-mode-bar" hidden>
+            <div class="muted-label">CPU DIFFICULTY（いつでも切替OK）</div>
+            <div class="cpu-diff-row" role="group" aria-label="CPU難易度切替">
+              <button type="button" class="cpu-diff-btn" data-level="easy">🐣 よわい</button>
+              <button type="button" class="cpu-diff-btn is-active" data-level="normal">🤖 ふつう</button>
+              <button type="button" class="cpu-diff-btn" data-level="hard">😈 つよい</button>
             </div>
           </div>
 
@@ -163,9 +186,9 @@
                 <div class="game-card-body">
                   <div class="game-card-top">
                     <span class="game-title">ワード・スナイパー</span>
-                    <span class="game-tag tag-word">しりとり</span>
+                    <span class="game-tag tag-word">しりとり24お題</span>
                   </div>
-                  <span class="game-desc">毎回変わるお題付きスピードしりとり</span>
+                  <span class="game-desc">全24種類のお題付きスピードしりとり</span>
                 </div>
               </button>
             </div>

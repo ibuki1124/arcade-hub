@@ -1,64 +1,66 @@
+import { PuyotetCpuController } from "./cpu-ai.js";
+
 const PUYO_W = 6;
-const PUYO_H = 13; // row 0: hidden spawn, row 1..12: visible
+const PUYO_H = 13;
 const PUYO_COLORS = {
-  1: { fill: "#ef4444", hi: "#fca5a5", eye: "#7f1d1d" }, // Red
-  2: { fill: "#2563eb", hi: "#93c5fd", eye: "#1e3a8a" }, // Blue
-  3: { fill: "#10b981", hi: "#6ee7b7", eye: "#064e3b" }, // Green
-  4: { fill: "#eab308", hi: "#fef08a", eye: "#713f12" }, // Yellow
-  9: { fill: "#d6d3d1", hi: "#ffffff", eye: "#57534e" }  // Garbage
+  1: { fill: "#ef4444", hi: "#fca5a5", eye: "#7f1d1d" },
+  2: { fill: "#2563eb", hi: "#93c5fd", eye: "#1e3a8a" },
+  3: { fill: "#10b981", hi: "#6ee7b7", eye: "#064e3b" },
+  4: { fill: "#eab308", hi: "#fef08a", eye: "#713f12" },
+  9: { fill: "#d6d3d1", hi: "#ffffff", eye: "#57534e" }
 };
 
 const TET_W = 10;
-const TET_H = 22; // row 0..1: hidden spawn, row 2..21: visible
+const TET_H = 22;
 const TET_COLORS = {
-  1: "#06b6d4", // I
-  2: "#facc15", // O
-  3: "#a855f7", // T
-  4: "#22c55e", // S
-  5: "#ef4444", // Z
-  6: "#3b82f6", // J
-  7: "#f97316", // L
-  8: "#78716c"  // Garbage
+  1: "#06b6d4",
+  2: "#facc15",
+  3: "#a855f7",
+  4: "#22c55e",
+  5: "#ef4444",
+  6: "#3b82f6",
+  7: "#f97316",
+  8: "#78716c"
 };
 
 const TET_SHAPES = {
-  1: [ // I
+  1: [
     [[0,1],[1,1],[2,1],[3,1]],
     [[2,0],[2,1],[2,2],[2,3]],
     [[0,2],[1,2],[2,2],[3,2]],
     [[1,0],[1,1],[1,2],[1,3]]
   ],
-  2: [ // O
+  2: [
     [[1,0],[2,0],[1,1],[2,1]],
     [[1,0],[2,0],[1,1],[2,1]],
     [[1,0],[2,0],[1,1],[2,1]],
     [[1,0],[2,0],[1,1],[2,1]]
   ],
-  3: [ // T
+  3: [
     [[1,0],[0,1],[1,1],[2,1]],
     [[1,0],[1,1],[2,1],[1,2]],
     [[0,1],[1,1],[2,1],[1,2]],
     [[1,0],[0,1],[1,1],[1,2]]
   ],
-  4: [ // S
+  4: [
     [[1,0],[2,0],[0,1],[1,1]],
     [[1,0],[1,1],[2,1],[2,2]],
     [[1,1],[2,1],[0,2],[1,2]],
     [[0,0],[0,1],[1,1],[1,2]]
   ],
-  5: [ // Z
+  5: [
     [[0,0],[1,0],[1,1],[2,1]],
     [[2,0],[1,1],[2,1],[1,2]],
     [[0,1],[1,1],[1,2],[2,2]],
     [[1,0],[0,1],[1,1],[0,2]]
   ],
-  6: [ // J
+  6: [
     [[0,0],[0,1],[1,1],[2,1]],
     [[1,0],[2,0],[1,1],[1,2]],
     [[0,1],[1,1],[2,1],[2,2]],
     [[1,0],[1,1],[0,2],[1,2]]
   ],
-  7: [ // L
+  7: [
     [[2,0],[0,1],[1,1],[2,1]],
     [[1,0],[1,1],[1,2],[2,2]],
     [[0,1],[1,1],[2,1],[0,2]],
@@ -73,7 +75,7 @@ const TET_REN_TABLE = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
 
 export function createInitialPuyotetState() {
   return {
-    phase: "select", // select | playing | finished
+    phase: "select",
     matchId: Date.now(),
     winner: null,
     winReason: "",
@@ -130,7 +132,6 @@ function convertAttackUnits(units, fromMode, toMode) {
   if (fromMode === "puyo" && toMode === "tetris") {
     return Math.max(1, Math.round(units / 4.2));
   }
-  // tetris -> puyo
   return Math.max(2, Math.round(units * 4.5));
 }
 
@@ -143,7 +144,7 @@ class PuyoEngine {
     this.grid = Array.from({ length: PUYO_H }, () => Array(PUYO_W).fill(0));
     this.queue = [this.randomPair(), this.randomPair(), this.randomPair()];
     this.active = null;
-    this.phase = "falling"; // falling | resolving | droppingGarbage | dead
+    this.phase = "falling";
     this.fallAcc = 0;
     this.resolveTimer = 0;
     this.chainCount = 0;
@@ -209,12 +210,7 @@ class PuyoEngine {
   rotate(dir) {
     if (this.phase !== "falling" || !this.active) return false;
     const nextRot = (this.active.rot + dir + 4) % 4;
-    const kicks = [
-      [0, 0],
-      [-1, 0],
-      [1, 0],
-      [0, -1]
-    ];
+    const kicks = [[0, 0], [-1, 0], [1, 0], [0, -1]];
     for (const [kx, ky] of kicks) {
       if (this.canPlace(this.active.x + kx, this.active.y + ky, nextRot)) {
         this.active.x += kx;
@@ -223,7 +219,6 @@ class PuyoEngine {
         return true;
       }
     }
-    // クイックターン（左右壁挟み時に素早く2回回転で上下反転）
     const now = performance.now();
     if (this.lastRotDir === dir && now - this.quickTurnStamp < 320) {
       const flipped = (this.active.rot + 2) % 4;
@@ -301,7 +296,6 @@ class PuyoEngine {
     const groups = [];
     const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
 
-    // 行1..12（可視領域）で4連結判定
     for (let y = 1; y < PUYO_H; y++) {
       for (let x = 0; x < PUYO_W; x++) {
         const c = this.grid[y][x];
@@ -321,9 +315,7 @@ class PuyoEngine {
             }
           }
         }
-        if (cells.length >= 4) {
-          groups.push({ color: c, cells });
-        }
+        if (cells.length >= 4) groups.push({ color: c, cells });
       }
     }
     return groups;
@@ -331,9 +323,7 @@ class PuyoEngine {
 
   stepResolve() {
     if (this.flashingCells.length > 0) {
-      for (const [x, y] of this.flashingCells) {
-        this.grid[y][x] = 0;
-      }
+      for (const [x, y] of this.flashingCells) this.grid[y][x] = 0;
       this.flashingCells = [];
       this.applyGravity();
       this.resolveTimer = 170;
@@ -352,12 +342,9 @@ class PuyoEngine {
         colorSet.add(g.color);
         totalCleared += g.cells.length;
         groupBonusSum += PUYO_GROUP_BONUS[Math.min(g.cells.length, PUYO_GROUP_BONUS.length - 1)];
-        for (const [x, y] of g.cells) {
-          toRemove.add(`${x},${y}`);
-        }
+        for (const [x, y] of g.cells) toRemove.add(`${x},${y}`);
       }
 
-      // 隣接おじゃまぷよも巻き込み消去
       const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
       for (const g of groups) {
         for (const [x, y] of g.cells) {
@@ -379,7 +366,6 @@ class PuyoEngine {
       const stepScore = totalCleared * 10 * mult;
       this.score += stepScore;
 
-      // おじゃま算出（70点 = おじゃま1個、相殺あり）
       const totalPts = stepScore + this.garbageBufferScore;
       let generated = Math.floor(totalPts / 70);
       this.garbageBufferScore = totalPts % 70;
@@ -387,9 +373,7 @@ class PuyoEngine {
         generated += 30;
         this.allClearBonus = false;
       }
-      if (generated === 0 && this.pendingGarbage > 0) {
-        generated = 1; // 最低1個相殺
-      }
+      if (generated === 0 && this.pendingGarbage > 0) generated = 1;
 
       if (generated > 0) {
         if (this.pendingGarbage > 0) {
@@ -406,11 +390,10 @@ class PuyoEngine {
         this.onAction(`${this.chainCount}連鎖！`, this.chainCount);
       }
 
-      this.resolveTimer = 260;
+      this.resolveTimer = 250;
       return;
     }
 
-    // 連鎖終了：全消しチェック
     if (this.chainCount > 0) {
       let empty = true;
       for (let y = 1; y < PUYO_H; y++) {
@@ -424,11 +407,10 @@ class PuyoEngine {
       }
       if (empty) {
         this.allClearBonus = true;
-        this.onAction("全消し！（次回+30おじゃま）", 5);
+        this.onAction("全消し！（次回+30）", 5);
       }
     }
 
-    // 保留中のおじゃまぷよ落下（1回最大30個＝5段）
     if (this.pendingGarbage > 0 && this.chainCount === 0) {
       this.dropGarbage();
     }
@@ -444,9 +426,7 @@ class PuyoEngine {
     const rem = toDrop % PUYO_W;
 
     for (let r = 0; r < fullRows; r++) {
-      for (let x = 0; x < PUYO_W; x++) {
-        this.dropSingleCell(x, 9);
-      }
+      for (let x = 0; x < PUYO_W; x++) this.dropSingleCell(x, 9);
     }
     if (rem > 0) {
       const cols = [0, 1, 2, 3, 4, 5];
@@ -454,9 +434,7 @@ class PuyoEngine {
         const j = Math.floor(Math.random() * (i + 1));
         [cols[i], cols[j]] = [cols[j], cols[i]];
       }
-      for (let i = 0; i < rem; i++) {
-        this.dropSingleCell(cols[i], 9);
-      }
+      for (let i = 0; i < rem; i++) this.dropSingleCell(cols[i], 9);
     }
     this.onAction(`おじゃま ${toDrop}個 落下！`, 0);
   }
@@ -474,16 +452,13 @@ class PuyoEngine {
     if (this.phase === "dead") return;
     if (this.phase === "resolving") {
       this.resolveTimer -= dt;
-      if (this.resolveTimer <= 0) {
-        this.stepResolve();
-      }
+      if (this.resolveTimer <= 0) this.stepResolve();
       return;
     }
     if (this.phase === "falling" && this.active) {
       this.fallAcc += dt;
-      const interval = 650;
-      if (this.fallAcc >= interval) {
-        this.fallAcc -= interval;
+      if (this.fallAcc >= 650) {
+        this.fallAcc -= 650;
         if (this.canPlace(this.active.x, this.active.y + 1, this.active.rot)) {
           this.active.y += 1;
         } else {
@@ -523,7 +498,7 @@ class TetrisEngine {
     this.holdType = 0;
     this.holdUsed = false;
     this.active = null;
-    this.phase = "falling"; // falling | dead
+    this.phase = "falling";
     this.fallAcc = 0;
     this.lockAcc = 0;
     this.lockResets = 0;
@@ -560,14 +535,11 @@ class TetrisEngine {
 
   spawnPiece(type) {
     const startX = 3;
-    const startY = 0;
-    if (!this.canPlace(type, startX, startY, 0)) {
-      if (!this.canPlace(type, startX, 1, 0)) {
-        this.phase = "dead";
-        this.active = null;
-        this.onDie("最上部まで積み上がりました！");
-        return;
-      }
+    if (!this.canPlace(type, startX, 0, 0) && !this.canPlace(type, startX, 1, 0)) {
+      this.phase = "dead";
+      this.active = null;
+      this.onDie("最上部まで積み上がりました！");
+      return;
     }
     this.active = { type, x: startX, y: this.canPlace(type, startX, 1, 0) ? 1 : 0, rot: 0 };
     this.fallAcc = 0;
@@ -618,17 +590,7 @@ class TetrisEngine {
   rotate(dir) {
     if (this.phase !== "falling" || !this.active) return false;
     const nextRot = (this.active.rot + dir + 4) % 4;
-    const kicks = [
-      [0, 0],
-      [-1, 0],
-      [1, 0],
-      [0, -1],
-      [-1, -1],
-      [1, -1],
-      [-2, 0],
-      [2, 0],
-      [0, 1]
-    ];
+    const kicks = [[0,0],[-1,0],[1,0],[0,-1],[-1,-1],[1,-1],[-2,0],[2,0],[0,1]];
     for (const [kx, ky] of kicks) {
       if (this.canPlace(this.active.type, this.active.x + kx, this.active.y + ky, nextRot)) {
         this.active.x += kx;
@@ -679,28 +641,18 @@ class TetrisEngine {
   getGhostY() {
     if (!this.active) return 0;
     let gy = this.active.y;
-    while (this.canPlace(this.active.type, this.active.x, gy + 1, this.active.rot)) {
-      gy += 1;
-    }
+    while (this.canPlace(this.active.type, this.active.x, gy + 1, this.active.rot)) gy += 1;
     return gy;
   }
 
   checkTSpin() {
     if (!this.active || this.active.type !== 3 || !this.lastMoveWasRotate) return false;
-    // Tミノの3x3枠の中心は (x+1, y+1)
     const cx = this.active.x + 1;
     const cy = this.active.y + 1;
-    const corners = [
-      [cx - 1, cy - 1],
-      [cx + 1, cy - 1],
-      [cx - 1, cy + 1],
-      [cx + 1, cy + 1]
-    ];
+    const corners = [[cx-1,cy-1],[cx+1,cy-1],[cx-1,cy+1],[cx+1,cy+1]];
     let filled = 0;
     for (const [x, y] of corners) {
-      if (x < 0 || x >= TET_W || y >= TET_H || (y >= 0 && this.grid[y][x] !== 0)) {
-        filled += 1;
-      }
+      if (x < 0 || x >= TET_W || y >= TET_H || (y >= 0 && this.grid[y][x] !== 0)) filled += 1;
     }
     return filled >= 3;
   }
@@ -722,7 +674,6 @@ class TetrisEngine {
       return;
     }
 
-    // ライン消去判定
     let cleared = 0;
     for (let y = TET_H - 1; y >= 0; y--) {
       if (this.grid[y].every((v) => v !== 0)) {
@@ -759,9 +710,7 @@ class TetrisEngine {
 
       const renBonus = TET_REN_TABLE[Math.min(this.ren, TET_REN_TABLE.length - 1)];
       attack += renBonus;
-      if (this.ren >= 1) {
-        label = label ? `${label} (${this.ren}REN)` : `${this.ren}REN`;
-      }
+      if (this.ren >= 1) label = label ? `${label} (${this.ren}REN)` : `${this.ren}REN`;
 
       const perfectClear = this.grid.every((row) => row.every((v) => v === 0));
       if (perfectClear) {
@@ -787,15 +736,10 @@ class TetrisEngine {
       }
     } else {
       this.ren = -1;
-      // ラインを消さずに設置したらおじゃまラインせり上がり（上限7段）
-      if (this.pendingGarbage > 0) {
-        this.riseGarbage();
-      }
+      if (this.pendingGarbage > 0) this.riseGarbage();
     }
 
-    if (this.phase !== "dead") {
-      this.spawnNext();
-    }
+    if (this.phase !== "dead") this.spawnNext();
   }
 
   riseGarbage() {
@@ -822,9 +766,7 @@ class TetrisEngine {
     const grounded = !this.canPlace(this.active.type, this.active.x, this.active.y + 1, this.active.rot);
     if (grounded) {
       this.lockAcc += dt;
-      if (this.lockAcc >= 480) {
-        this.lockActive();
-      }
+      if (this.lockAcc >= 480) this.lockActive();
     } else {
       this.lockAcc = 0;
       this.fallAcc += dt;
@@ -845,15 +787,13 @@ class TetrisEngine {
     }
     let out = "";
     for (let y = 2; y < TET_H; y++) {
-      for (let x = 0; x < TET_W; x++) {
-        out += String(temp[y][x]);
-      }
+      for (let x = 0; x < TET_W; x++) out += String(temp[y][x]);
     }
     return out;
   }
 }
 
-/* ==================== Canvas 描画ヘルパー ==================== */
+/* ==================== Canvas 描画 ==================== */
 function drawPuyoCell(ctx, x, y, size, colorId, flashing = false) {
   const spec = PUYO_COLORS[colorId];
   if (!spec) return;
@@ -863,8 +803,6 @@ function drawPuyoCell(ctx, x, y, size, colorId, flashing = false) {
 
   ctx.save();
   if (flashing) ctx.globalAlpha = 0.4;
-
-  // 本体
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fillStyle = spec.fill;
@@ -873,13 +811,11 @@ function drawPuyoCell(ctx, x, y, size, colorId, flashing = false) {
   ctx.strokeStyle = "#18181b";
   ctx.stroke();
 
-  // 光沢
   ctx.beginPath();
   ctx.arc(cx - r * 0.3, cy - r * 0.3, r * 0.24, 0, Math.PI * 2);
   ctx.fillStyle = spec.hi;
   ctx.fill();
 
-  // かわいい目（おじゃま以外）
   if (colorId !== 9 && size >= 14) {
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
@@ -912,10 +848,8 @@ function drawTetCell(ctx, x, y, size, typeId, ghost = false) {
   }
   ctx.fillStyle = color;
   ctx.fillRect(x + 0.5, y + 0.5, size - 1, size - 1);
-  // ハイライト
   ctx.fillStyle = "rgba(255,255,255,0.35)";
   ctx.fillRect(x + 1, y + 1, size - 2, Math.max(2, size * 0.18));
-  // 枠
   ctx.strokeStyle = "#18181b";
   ctx.lineWidth = Math.max(1, size * 0.08);
   ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
@@ -927,8 +861,6 @@ function drawMainBoard(canvas, engine, mode) {
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-
-  // 盤面背景
   ctx.fillStyle = "#18181b";
   ctx.fillRect(0, 0, w, h);
 
@@ -937,7 +869,6 @@ function drawMainBoard(canvas, engine, mode) {
     const ox = Math.floor((w - cell * PUYO_W) / 2);
     const oy = Math.floor((h - cell * 12) / 2);
 
-    // グリッド線
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1;
     for (let x = 0; x <= PUYO_W; x++) {
@@ -953,25 +884,21 @@ function drawMainBoard(canvas, engine, mode) {
       ctx.stroke();
     }
 
-    // 左から3列目の×マーク（窒息位置）
     ctx.strokeStyle = "rgba(239, 68, 68, 0.75)";
     ctx.lineWidth = 3;
     const xx = ox + 2 * cell;
-    const xy = oy;
     ctx.beginPath();
-    ctx.moveTo(xx + cell * 0.22, xy + cell * 0.22);
-    ctx.lineTo(xx + cell * 0.78, xy + cell * 0.78);
-    ctx.moveTo(xx + cell * 0.78, xy + cell * 0.22);
-    ctx.lineTo(xx + cell * 0.22, xy + cell * 0.78);
+    ctx.moveTo(xx + cell * 0.22, oy + cell * 0.22);
+    ctx.lineTo(xx + cell * 0.78, oy + cell * 0.78);
+    ctx.moveTo(xx + cell * 0.78, oy + cell * 0.22);
+    ctx.lineTo(xx + cell * 0.22, oy + cell * 0.78);
     ctx.stroke();
 
     const flashSet = new Set((engine.flashingCells || []).map(([fx, fy]) => `${fx},${fy}`));
     for (let y = 1; y < PUYO_H; y++) {
       for (let x = 0; x < PUYO_W; x++) {
         const c = engine.grid[y][x];
-        if (c !== 0) {
-          drawPuyoCell(ctx, ox + x * cell, oy + (y - 1) * cell, cell, c, flashSet.has(`${x},${y}`));
-        }
+        if (c !== 0) drawPuyoCell(ctx, ox + x * cell, oy + (y - 1) * cell, cell, c, flashSet.has(`${x},${y}`));
       }
     }
 
@@ -1004,9 +931,7 @@ function drawMainBoard(canvas, engine, mode) {
     for (let y = 2; y < TET_H; y++) {
       for (let x = 0; x < TET_W; x++) {
         const v = engine.grid[y][x];
-        if (v !== 0) {
-          drawTetCell(ctx, ox + x * cell, oy + (y - 2) * cell, cell, v, false);
-        }
+        if (v !== 0) drawTetCell(ctx, ox + x * cell, oy + (y - 2) * cell, cell, v, false);
       }
     }
 
@@ -1028,7 +953,6 @@ function drawMiniOpponentBoard(canvas, boardStr, mode) {
   const h = canvas.height;
   ctx.fillStyle = "#18181b";
   ctx.fillRect(0, 0, w, h);
-
   if (!boardStr) return;
 
   if (mode === "puyo") {
@@ -1037,11 +961,7 @@ function drawMiniOpponentBoard(canvas, boardStr, mode) {
     const oy = Math.floor((h - cell * 12) / 2);
     for (let i = 0; i < Math.min(boardStr.length, PUYO_W * 12); i++) {
       const v = Number(boardStr[i]);
-      if (v > 0) {
-        const x = i % PUYO_W;
-        const y = Math.floor(i / PUYO_W);
-        drawPuyoCell(ctx, ox + x * cell, oy + y * cell, cell, v, false);
-      }
+      if (v > 0) drawPuyoCell(ctx, ox + (i % PUYO_W) * cell, oy + Math.floor(i / PUYO_W) * cell, cell, v, false);
     }
   } else {
     const cell = Math.floor(Math.min(w / TET_W, h / 20));
@@ -1049,11 +969,7 @@ function drawMiniOpponentBoard(canvas, boardStr, mode) {
     const oy = Math.floor((h - cell * 20) / 2);
     for (let i = 0; i < Math.min(boardStr.length, TET_W * 20); i++) {
       const v = Number(boardStr[i]);
-      if (v > 0) {
-        const x = i % TET_W;
-        const y = Math.floor(i / TET_W);
-        drawTetCell(ctx, ox + x * cell, oy + y * cell, cell, v, false);
-      }
+      if (v > 0) drawTetCell(ctx, ox + (i % TET_W) * cell, oy + Math.floor(i / TET_W) * cell, cell, v, false);
     }
   }
 }
@@ -1098,7 +1014,10 @@ export function mountPuyotetGame(container, initialCtx) {
   let soloMode = false;
   let currentMatchId = null;
   let engine = null;
+  let cpuEngine = null;
+  let cpuBrain = null;
   let myActiveMode = "puyo";
+  let cpuActiveMode = "tetris";
   let mySentTotal = 0;
   let lastSeenOppSent = 0;
   let rafId = null;
@@ -1110,11 +1029,9 @@ export function mountPuyotetGame(container, initialCtx) {
 
   container.textContent = "";
 
-  // DOM構築
   const root = document.createElement("div");
   root.className = "pt-root";
 
-  /* --- 選択画面 --- */
   const selectView = document.createElement("div");
   selectView.className = "pt-select-view";
   selectView.innerHTML = `
@@ -1122,20 +1039,36 @@ export function mountPuyotetGame(container, initialCtx) {
       <h2 class="game-title-sm">ぷよテトVS</h2>
       <span class="turn-pill is-my-turn">スタイル選択</span>
     </div>
-    <p class="panel-sub">各自「ぷよぷよ」か「テトリス」を選んで準備OKを押してください！</p>
+    <p class="panel-sub" id="pt-select-sub">各自「ぷよぷよ」か「テトリス」を選んで準備OKを押してください！</p>
+    <div class="pt-mode-label">あなたのスタイル</div>
     <div class="pt-mode-grid">
-      <button type="button" class="pt-mode-btn" data-mode="puyo">
+      <button type="button" class="pt-mode-btn" data-target="my" data-mode="puyo">
         <span class="pt-mode-emoji">🟢</span>
         <span class="pt-mode-name">ぷよぷよ</span>
         <span class="pt-mode-info">6×12 / 4色連鎖＆相殺</span>
       </button>
-      <button type="button" class="pt-mode-btn" data-mode="tetris">
+      <button type="button" class="pt-mode-btn" data-target="my" data-mode="tetris">
         <span class="pt-mode-emoji">🟦</span>
         <span class="pt-mode-name">テトリス</span>
         <span class="pt-mode-info">10×20 / HOLD・T-Spin・REN</span>
       </button>
     </div>
-    <div class="pt-ready-board">
+
+    <div id="pt-cpu-style-wrap" hidden>
+      <div class="pt-mode-label">CPUのスタイル</div>
+      <div class="pt-mode-grid">
+        <button type="button" class="pt-mode-btn pt-cpu-mode-btn" data-target="cpu" data-mode="puyo">
+          <span class="pt-mode-emoji">🟢</span>
+          <span class="pt-mode-name">CPU: ぷよ</span>
+        </button>
+        <button type="button" class="pt-mode-btn pt-cpu-mode-btn" data-target="cpu" data-mode="tetris">
+          <span class="pt-mode-emoji">🟦</span>
+          <span class="pt-mode-name">CPU: テトリス</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="pt-ready-board" id="pt-ready-board">
       <div class="pt-ready-card" id="pt-ready-p1"></div>
       <div class="pt-ready-card" id="pt-ready-p2"></div>
     </div>
@@ -1145,7 +1078,6 @@ export function mountPuyotetGame(container, initialCtx) {
     </div>
   `;
 
-  /* --- プレイ画面 --- */
   const playView = document.createElement("div");
   playView.className = "pt-play-view";
   playView.hidden = true;
@@ -1214,7 +1146,11 @@ export function mountPuyotetGame(container, initialCtx) {
   container.append(root);
 
   const dom = {
-    modeBtns: selectView.querySelectorAll(".pt-mode-btn"),
+    selectSub: selectView.querySelector("#pt-select-sub"),
+    myModeBtns: selectView.querySelectorAll('.pt-mode-btn[data-target="my"]'),
+    cpuStyleWrap: selectView.querySelector("#pt-cpu-style-wrap"),
+    cpuModeBtns: selectView.querySelectorAll('.pt-mode-btn[data-target="cpu"]'),
+    readyBoard: selectView.querySelector("#pt-ready-board"),
     readyP1: selectView.querySelector("#pt-ready-p1"),
     readyP2: selectView.querySelector("#pt-ready-p2"),
     btnReady: selectView.querySelector("#pt-btn-ready"),
@@ -1260,15 +1196,12 @@ export function mountPuyotetGame(container, initialCtx) {
 
   function playChainSound(level) {
     if (!ctx.sfx) return;
-    if (level >= 1) {
-      ctx.sfx.chain?.(level) || ctx.sfx.confirm?.();
-    } else {
-      ctx.sfx.tap?.();
-    }
+    if (level >= 1) ctx.sfx.chain?.(level) || ctx.sfx.confirm?.();
+    else ctx.sfx.tap?.();
   }
 
   function syncMyNode(force = false, actionText = null) {
-    if (soloMode || !engine) return;
+    if (soloMode || ctx.isCpuMode || !engine) return;
     const now = performance.now();
     if (!force && now - lastSyncTime < 220) return;
     lastSyncTime = now;
@@ -1283,26 +1216,44 @@ export function mountPuyotetGame(container, initialCtx) {
       pending: engine.pendingGarbage,
       board: engine.serializeBoard()
     };
-    if (actionText !== null) {
-      payload.lastAction = actionText;
-    }
+    if (actionText !== null) payload.lastAction = actionText;
     ctx.onCommitSub(myRole, payload);
   }
 
-  function startEngine(mode, matchId) {
+  function finishCpuMatch(winnerRole, reasonText) {
+    stopLoop();
+    const next = structuredClone(safeState);
+    next.phase = "finished";
+    next.winner = winnerRole;
+    next.winReason = reasonText;
+    safeState = next;
+    dom.resultText.textContent = reasonText;
+    dom.resultBanner.hidden = false;
+    ctx.onCommit(next);
+  }
+
+  function startEngine(mode, matchId, oppModeForCpu = "tetris") {
     stopLoop();
     currentMatchId = matchId;
     myActiveMode = mode;
+    cpuActiveMode = oppModeForCpu;
     mySentTotal = 0;
     lastSeenOppSent = 0;
     lastSyncTime = 0;
+    cpuEngine = null;
+    cpuBrain = null;
 
-    const callbacks = {
+    const myCallbacks = {
       onAttack: (units, label, level) => {
         mySentTotal += units;
         showCallout(`${label} (+${units})`);
         playChainSound(level);
-        syncMyNode(true, `${label}`);
+        if (ctx.isCpuMode && cpuEngine) {
+          const incoming = convertAttackUnits(units, myActiveMode, cpuActiveMode);
+          if (incoming > 0) cpuEngine.addIncoming(incoming);
+        } else {
+          syncMyNode(true, `${label}`);
+        }
       },
       onAction: (label, level) => {
         showCallout(label);
@@ -1315,6 +1266,9 @@ export function mountPuyotetGame(container, initialCtx) {
         if (soloMode) {
           dom.resultText.textContent = `練習終了！（${reason} / SCORE: ${engine.score}）`;
           dom.resultBanner.hidden = false;
+        } else if (ctx.isCpuMode) {
+          const cpuName = ctx.players?.p2?.name || "CPU";
+          finishCpuMatch("p2", `${cpuName} の勝利！（あなたが${reason}）`);
         } else {
           const { myRole, oppRole } = getRoles();
           const oppName = ctx.players?.[oppRole]?.name || oppRole.toUpperCase();
@@ -1328,9 +1282,32 @@ export function mountPuyotetGame(container, initialCtx) {
       }
     };
 
-    engine = mode === "tetris" ? new TetrisEngine(callbacks) : new PuyoEngine(callbacks);
+    engine = mode === "tetris" ? new TetrisEngine(myCallbacks) : new PuyoEngine(myCallbacks);
 
-    // キャンバスとUIの表示調整
+    if (ctx.isCpuMode && !soloMode) {
+      const cpuCallbacks = {
+        onAttack: (units, label) => {
+          dom.oppAction.textContent = label;
+          const incoming = convertAttackUnits(units, cpuActiveMode, myActiveMode);
+          if (incoming > 0 && engine && engine.phase !== "dead") {
+            engine.addIncoming(incoming);
+            showCallout(`警告！CPUから +${incoming}`);
+          }
+        },
+        onAction: (label) => {
+          dom.oppAction.textContent = label;
+        },
+        onDie: (reason) => {
+          const myName = ctx.players?.p1?.name || "あなた";
+          const cpuName = ctx.players?.p2?.name || "CPU";
+          finishCpuMatch("p1", `🏆 ${myName} の勝利！（${cpuName}が${reason}）`);
+        }
+      };
+      cpuEngine = cpuActiveMode === "tetris" ? new TetrisEngine(cpuCallbacks) : new PuyoEngine(cpuCallbacks);
+      cpuBrain = new PuyotetCpuController(cpuEngine, cpuActiveMode, ctx.cpuLevel || "normal");
+      dom.oppAction.textContent = "BATTLE!";
+    }
+
     dom.holdBox.hidden = mode !== "tetris";
     dom.padHold.hidden = mode !== "tetris";
     dom.resultBanner.hidden = true;
@@ -1362,7 +1339,8 @@ export function mountPuyotetGame(container, initialCtx) {
     const dt = Math.min(80, now - lastFrameTime);
     lastFrameTime = now;
 
-    if (engine && (soloMode || safeState.phase === "playing")) {
+    const activePlay = soloMode || safeState.phase === "playing";
+    if (engine && activePlay) {
       engine.tick(dt);
       drawMainBoard(dom.mainCanvas, engine, myActiveMode);
       dom.myScore.textContent = String(engine.score);
@@ -1379,10 +1357,18 @@ export function mountPuyotetGame(container, initialCtx) {
         drawPreviewBox(dom.next2Canvas, engine.queue[1], "tetris");
       }
 
-      syncMyNode(false);
+      if (ctx.isCpuMode && cpuEngine && cpuBrain && cpuEngine.phase !== "dead") {
+        cpuBrain.tick(dt);
+        cpuEngine.tick(dt);
+        dom.oppScore.textContent = String(cpuEngine.score);
+        drawMiniOpponentBoard(dom.oppCanvas, cpuEngine.serializeBoard(), cpuActiveMode);
+      } else {
+        syncMyNode(false);
+      }
     }
 
-    if (engine && engine.phase !== "dead" && (soloMode || safeState.phase === "playing")) {
+    const bothAlive = engine && engine.phase !== "dead" && (!cpuEngine || cpuEngine.phase !== "dead");
+    if (bothAlive && activePlay) {
       rafId = requestAnimationFrame(loop);
     } else {
       rafId = null;
@@ -1415,20 +1401,46 @@ export function mountPuyotetGame(container, initialCtx) {
     }
   }
 
-  // スタイル選択・準備ボタン
-  dom.modeBtns.forEach((btn) => {
+  dom.myModeBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const { myRole } = getRoles();
       const chosen = btn.dataset.mode;
       ctx.sfx?.tap?.();
-      ctx.onCommitSub(myRole, { mode: chosen, ready: false });
+      if (ctx.isCpuMode) {
+        const next = structuredClone(safeState);
+        next[myRole].mode = chosen;
+        ctx.onCommit(next);
+      } else {
+        ctx.onCommitSub(myRole, { mode: chosen, ready: false });
+      }
+    });
+  });
+
+  dom.cpuModeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!ctx.isCpuMode) return;
+      ctx.sfx?.tap?.();
+      const next = structuredClone(safeState);
+      next.p2.mode = btn.dataset.mode;
+      ctx.onCommit(next);
     });
   });
 
   dom.btnReady.addEventListener("click", () => {
     const { myRole } = getRoles();
-    const currentReady = safeState[myRole].ready;
     ctx.sfx?.confirm?.();
+    if (ctx.isCpuMode) {
+      const next = structuredClone(safeState);
+      next.phase = "playing";
+      next.matchId = Date.now();
+      next.winner = null;
+      next.winReason = "";
+      next.p1.ready = true;
+      next.p2.ready = true;
+      ctx.onCommit(next);
+      return;
+    }
+    const currentReady = safeState[myRole].ready;
     ctx.onCommitSub(myRole, { ready: !currentReady });
   });
 
@@ -1450,20 +1462,23 @@ export function mountPuyotetGame(container, initialCtx) {
     ctx.sfx?.confirm?.();
     stopLoop();
     engine = null;
+    cpuEngine = null;
+    cpuBrain = null;
     currentMatchId = null;
     if (soloMode) {
       soloMode = false;
       renderFromState();
     } else {
-      ctx.onCommit(createInitialPuyotetState());
+      const fresh = createInitialPuyotetState();
+      fresh.p1.mode = safeState.p1.mode;
+      fresh.p2.mode = safeState.p2.mode;
+      ctx.onCommit(fresh);
     }
   });
 
-  // タッチ・クリック用ゲームパッド
   dom.padBtns.forEach((btn) => {
     const act = btn.dataset.act;
     const repeatable = act === "left" || act === "right" || act === "down";
-
     btn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       performAction(act);
@@ -1477,7 +1492,6 @@ export function mountPuyotetGame(container, initialCtx) {
     btn.addEventListener("pointercancel", stopPadRepeat);
   });
 
-  // PCキーボード操作
   const onKeyDown = (e) => {
     if (destroyed || playView.hidden) return;
     if (["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Space"].includes(e.code)) {
@@ -1502,13 +1516,34 @@ export function mountPuyotetGame(container, initialCtx) {
     if (safeState.phase === "select") {
       stopLoop();
       engine = null;
+      cpuEngine = null;
+      cpuBrain = null;
       currentMatchId = null;
       selectView.hidden = false;
       playView.hidden = true;
 
-      dom.modeBtns.forEach((btn) => {
+      dom.myModeBtns.forEach((btn) => {
         btn.classList.toggle("is-active", btn.dataset.mode === myNode.mode);
       });
+
+      if (ctx.isCpuMode) {
+        dom.selectSub.textContent = "自分とCPUのスタイルを選んで対戦スタート！";
+        dom.cpuStyleWrap.hidden = false;
+        dom.readyBoard.hidden = true;
+        dom.btnSolo.hidden = true;
+        dom.cpuModeBtns.forEach((btn) => {
+          btn.classList.toggle("is-active", btn.dataset.mode === safeState.p2.mode);
+        });
+        dom.btnReady.textContent = "⚡ CPUと対戦スタート！";
+        dom.btnReady.classList.add("btn-primary");
+        dom.btnReady.classList.remove("btn-yellow");
+        return;
+      }
+
+      dom.selectSub.textContent = "各自「ぷよぷよ」か「テトリス」を選んで準備OKを押してください！";
+      dom.cpuStyleWrap.hidden = true;
+      dom.readyBoard.hidden = false;
+      dom.btnSolo.hidden = false;
 
       const p1Name = ctx.players?.p1?.name || "P1";
       const p2Name = ctx.players?.p2?.name || "P2（待機中）";
@@ -1529,7 +1564,6 @@ export function mountPuyotetGame(container, initialCtx) {
       dom.btnReady.classList.toggle("btn-yellow", myNode.ready);
       dom.btnReady.classList.toggle("btn-primary", !myNode.ready);
 
-      // P1・P2両者が準備OKかつ両方入室済みならP1が対戦開始を発火
       const bothJoined = Boolean(ctx.players?.p1?.name && ctx.players?.p2?.name);
       if (myRole === "p1" && bothJoined && safeState.p1.ready && safeState.p2.ready) {
         ctx.onCommitSub("", {
@@ -1544,24 +1578,25 @@ export function mountPuyotetGame(container, initialCtx) {
       return;
     }
 
-    // playing / finished
     selectView.hidden = true;
     playView.hidden = false;
 
     const oppName = ctx.players?.[oppRole]?.name || oppRole.toUpperCase();
     dom.oppLabel.textContent = oppName;
-    dom.oppScore.textContent = String(oppNode.score);
     dom.oppModeTag.textContent = oppNode.mode === "tetris" ? "相手: テト" : "相手: ぷよ";
-    dom.oppAction.textContent = oppNode.lastAction || "";
-    drawMiniOpponentBoard(dom.oppCanvas, oppNode.board, oppNode.mode);
+
+    if (!ctx.isCpuMode) {
+      dom.oppScore.textContent = String(oppNode.score);
+      dom.oppAction.textContent = oppNode.lastAction || "";
+      drawMiniOpponentBoard(dom.oppCanvas, oppNode.board, oppNode.mode);
+    }
 
     if (safeState.phase === "playing") {
       if (!engine || currentMatchId !== safeState.matchId) {
-        startEngine(myNode.mode, safeState.matchId);
+        startEngine(myNode.mode, safeState.matchId, oppNode.mode);
       }
 
-      // 相手からの新規おじゃま攻撃を受信（差分方式）
-      if (engine && oppNode.sentTotal > lastSeenOppSent) {
+      if (!ctx.isCpuMode && engine && oppNode.sentTotal > lastSeenOppSent) {
         const delta = oppNode.sentTotal - lastSeenOppSent;
         lastSeenOppSent = oppNode.sentTotal;
         const incoming = convertAttackUnits(delta, oppNode.mode, myActiveMode);

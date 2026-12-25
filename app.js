@@ -17,9 +17,10 @@ import {
   forceReconnect
 } from "./rtdb.js";
 import { createInitialMineState, renderMineGame } from "./game-mine.js";
-import { createInitialFifteenState, renderFifteenGame } from "./game-fifteen.js";
-import { createInitialWordState, renderWordGame } from "./game-word.js";
+import { createInitialFifteenState, applyFifteenPick, renderFifteenGame } from "./game-fifteen.js";
+import { createInitialWordState, applyWordAnswer, applyWordGiveUp, renderWordGame } from "./game-word.js";
 import { createInitialPuyotetState, mountPuyotetGame } from "./game-puyotet.js";
+import { getCpuName, chooseMineMove, chooseFifteenCard, chooseWordMove } from "./cpu-ai.js";
 
 const SESSION_KEY = "arcade_hub_session_v1";
 const SOUND_KEY = "arcade_hub_sound_v1";
@@ -50,12 +51,8 @@ function getAudioContext() {
   if (!soundEnabled) return null;
   const AudioCtor = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtor) return null;
-  if (!audioCtx) {
-    audioCtx = new AudioCtor();
-  }
-  if (audioCtx.state === "suspended") {
-    audioCtx.resume().catch(() => {});
-  }
+  if (!audioCtx) audioCtx = new AudioCtor();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   return audioCtx;
 }
 
@@ -167,6 +164,9 @@ function clearSession() {
 
 /* ===== アプリ状態 ===== */
 const appState = {
+  isCpuMode: false,
+  cpuLevel: "normal",
+  cpuTimer: null,
   roomCode: null,
   role: null,
   playerName: "ゲスト",
@@ -174,7 +174,7 @@ const appState = {
   isConnected: false,
   wasMyTurn: false,
   prevFinishedKey: null,
-  activeRealtime: null, // { key, instance }
+  activeRealtime: null,
   roomData: {
     game: "none",
     players: {},
@@ -196,6 +196,10 @@ const els = {
   gameView: document.getElementById("game-view"),
   gameMount: document.getElementById("game-mount"),
   playerNameInput: document.getElementById("player-name-input"),
+  btnStartCpu: document.getElementById("btn-start-cpu"),
+  cpuDiffBtns: document.querySelectorAll(".cpu-diff-btn"),
+  roomInfoBar: document.getElementById("room-info-bar"),
+  cpuModeBar: document.getElementById("cpu-mode-bar"),
   btnCreateRoom: document.getElementById("btn-create-room"),
   roomCodeInput: document.getElementById("room-code-input"),
   btnJoinRoom: document.getElementById("btn-join-room"),
@@ -209,6 +213,13 @@ const els = {
   statusMessage: document.getElementById("status-message")
 };
 
+function clearCpuTimer() {
+  if (appState.cpuTimer) {
+    clearTimeout(appState.cpuTimer);
+    appState.cpuTimer = null;
+  }
+}
+
 function setStatus(msg, isError = false) {
   els.statusMessage.textContent = msg;
   els.statusMessage.classList.toggle("is-error", Boolean(isError));
@@ -219,9 +230,21 @@ function updateSoundButton() {
   els.btnSoundToggle.classList.toggle("is-muted", !soundEnabled);
 }
 
+function syncDifficultyButtons() {
+  els.cpuDiffBtns.forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.level === appState.cpuLevel);
+  });
+}
+
 function updateConnectionUI(connected) {
   appState.isConnected = connected;
   els.connBadge.classList.remove("is-connecting", "is-online", "is-offline");
+  if (appState.isCpuMode) {
+    els.connBadge.classList.add("is-online");
+    els.connText.textContent = "LOCAL";
+    els.reconnectBanner.hidden = true;
+    return;
+  }
   if (!dbReady) {
     els.connBadge.classList.add("is-offline");
     els.connText.textContent = "未設定";
@@ -258,6 +281,109 @@ function getInitialStateForGame(gameKey) {
   return null;
 }
 
+/* ===== ターン制3ゲームのCPU自動行動 ===== */
+function executeCpuMineMove(state) {
+  const move = chooseMineMove(state, "p2", appState.cpuLevel);
+  const next = structuredClone(state);
+
+  if (move.type === "pass" && (next.passesLeft?.p2 ?? 0) > 0) {
+    next.passesLeft.p2 -= 1;
+    next.turn = "p1";
+    return next;
+  }
+
+  const idx = move.index;
+  if (idx === undefined || next.cells[idx]?.opened) {
+    next.turn = "p1";
+    return next;
+  }
+
+  next.cells[idx].opened = true;
+  next.cells[idx].by = "p2";
+  const isBomb = next.bombs.includes(idx);
+
+  if (isBomb) {
+    next.winner = "p1";
+    next.reason = `${appState.roomData.players?.p2?.name || "CPU"} が爆弾を踏みました！`;
+  } else {
+    next.scores.p2 += 1;
+    const safeOpenedCount = next.cells.filter((c, i) => c.opened && !next.bombs.includes(i)).length;
+    if (safeOpenedCount >= 13) {
+      if (next.scores.p1 === next.scores.p2) {
+        next.winner = "draw";
+        next.reason = "セーフ全開放・同点のため引き分け！";
+      } else {
+        next.winner = next.scores.p1 > next.scores.p2 ? "p1" : "p2";
+        next.reason = "セーフ全開放！スコアが高い方の勝利！";
+      }
+    } else {
+      next.turn = "p1";
+    }
+  }
+  return next;
+}
+
+function scheduleCpuTurnIfNeeded() {
+  clearCpuTimer();
+  if (!appState.isCpuMode) return;
+
+  const game = appState.roomData?.game;
+  const st = appState.roomData?.state;
+  if (!game || game === "none" || game === "puyotet" || !st) return;
+
+  if (game === "mine" && st.turn === "p2" && !st.winner) {
+    const delay = appState.cpuLevel === "hard" ? 650 : 900;
+    appState.cpuTimer = setTimeout(() => {
+      if (!appState.isCpuMode || appState.roomData.game !== "mine") return;
+      sfx.tap();
+      appState.roomData.state = executeCpuMineMove(appState.roomData.state);
+      renderAll();
+    }, delay);
+  } else if (
+    game === "fifteen" &&
+    !st.winner &&
+    st.picks?.p1 !== null &&
+    st.picks?.p1 !== undefined &&
+    (st.picks?.p2 === null || st.picks?.p2 === undefined)
+  ) {
+    const delay = 620;
+    appState.cpuTimer = setTimeout(() => {
+      if (!appState.isCpuMode || appState.roomData.game !== "fifteen") return;
+      const card = chooseFifteenCard(appState.roomData.state, "p2", appState.cpuLevel);
+      sfx.confirm();
+      appState.roomData.state = applyFifteenPick(appState.roomData.state, "p2", card);
+      renderAll();
+    }, delay);
+  } else if (game === "word" && st.turn === "p2" && !st.loser) {
+    const delay =
+      appState.cpuLevel === "easy" ? 1750 : appState.cpuLevel === "normal" ? 1250 : 850;
+    appState.cpuTimer = setTimeout(() => {
+      if (!appState.isCpuMode || appState.roomData.game !== "word") return;
+      const decision = chooseWordMove(appState.roomData.state, appState.cpuLevel);
+      if (decision.giveUp) {
+        appState.roomData.state = applyWordGiveUp(
+          appState.roomData.state,
+          "p2",
+          "言葉が思いつかず降参！"
+        );
+      } else {
+        const res = applyWordAnswer(appState.roomData.state, "p2", decision.word);
+        if (res.ok) {
+          sfx.tap();
+          appState.roomData.state = res.state;
+        } else {
+          appState.roomData.state = applyWordGiveUp(
+            appState.roomData.state,
+            "p2",
+            "お題に合う言葉が見つかりませんでした！"
+          );
+        }
+      }
+      renderAll();
+    }, delay);
+  }
+}
+
 function checkGameSoundTriggers() {
   const game = appState.roomData?.game;
   const st = appState.roomData?.state;
@@ -279,18 +405,12 @@ function checkGameSoundTriggers() {
     : null;
   if (finishedKey && finishedKey !== appState.prevFinishedKey) {
     appState.prevFinishedKey = finishedKey;
-    if (winnerRole === appState.role) {
-      sfx.win();
-    } else if (winnerRole === "draw") {
-      sfx.confirm();
-    } else {
-      sfx.lose();
-    }
+    if (winnerRole === appState.role) sfx.win();
+    else if (winnerRole === "draw") sfx.confirm();
+    else sfx.lose();
     return;
   }
-  if (!finishedKey) {
-    appState.prevFinishedKey = null;
-  }
+  if (!finishedKey) appState.prevFinishedKey = null;
 
   if (game === "puyotet") return;
 
@@ -302,22 +422,27 @@ function checkGameSoundTriggers() {
     isMyTurnNow = !picked && !winnerRole;
   }
 
-  if (isMyTurnNow && !appState.wasMyTurn) {
-    sfx.myTurn();
-  }
+  if (isMyTurnNow && !appState.wasMyTurn) sfx.myTurn();
   appState.wasMyTurn = isMyTurnNow;
 }
 
 function renderTurnPill() {
   const game = appState.roomData?.game;
   const st = appState.roomData?.state;
+  const inSession = Boolean(appState.roomCode || appState.isCpuMode);
 
-  if (!appState.roomCode) {
-    els.turnIndicator.textContent = "部屋を作成 または コードで入室";
+  if (!inSession) {
+    els.turnIndicator.textContent = "CPU対戦 または オンライン部屋へ";
     els.turnIndicator.classList.remove("is-my-turn", "is-finished");
     return;
   }
   if (!game || game === "none") {
+    if (appState.isCpuMode) {
+      els.turnIndicator.textContent = "🤖 CPU対戦モード：遊ぶゲームを選ぼう！";
+      els.turnIndicator.classList.add("is-my-turn");
+      els.turnIndicator.classList.remove("is-finished");
+      return;
+    }
     const p2Joined = Boolean(appState.roomData?.players?.p2?.name);
     els.turnIndicator.textContent = p2Joined
       ? "対戦準備OK！遊ぶゲームを選ぼう"
@@ -338,48 +463,57 @@ function renderTurnPill() {
 
   if (game === "puyotet") {
     const playing = st?.phase === "playing";
-    els.turnIndicator.textContent = playing ? "⚡ REALTIME BATTLE!" : "🧩 スタイルを選んで準備OK";
+    els.turnIndicator.textContent = playing
+      ? appState.isCpuMode ? "⚡ VS CPU REALTIME BATTLE!" : "⚡ REALTIME BATTLE!"
+      : "🧩 スタイルを選んでスタート";
     els.turnIndicator.classList.toggle("is-my-turn", playing);
   } else if (game === "mine" || game === "word") {
     const isMyTurn = st?.turn === appState.role;
-    els.turnIndicator.textContent = isMyTurn ? "🔥 YOUR TURN（あなたの番）" : "⏳ 相手の操作を待っています";
+    els.turnIndicator.textContent = isMyTurn
+      ? "🔥 YOUR TURN（あなたの番）"
+      : appState.isCpuMode ? "🤖 CPUが思考中…" : "⏳ 相手の操作を待っています";
     els.turnIndicator.classList.toggle("is-my-turn", Boolean(isMyTurn));
   } else if (game === "fifteen") {
     const alreadyPicked = st?.picks?.[appState.role] !== null && st?.picks?.[appState.role] !== undefined;
     const isMyAction = !alreadyPicked;
-    els.turnIndicator.textContent = isMyAction ? "🃏 カードを1枚選んでください" : "⏳ 相手の選択を待っています";
+    els.turnIndicator.textContent = isMyAction
+      ? "🃏 カードを1枚選んでください"
+      : appState.isCpuMode ? "🤖 CPUがカード選択中…" : "⏳ 相手の選択を待っています";
     els.turnIndicator.classList.toggle("is-my-turn", Boolean(isMyAction));
   }
 }
 
 function renderAll() {
-  const inRoom = Boolean(appState.roomCode);
+  const inSession = Boolean(appState.roomCode || appState.isCpuMode);
   const game = appState.roomData?.game || "none";
 
-  els.btnBackLobby.hidden = !inRoom || game === "none";
-  els.roomBadge.hidden = !inRoom;
-  els.roomBadge.textContent = inRoom ? `#${appState.roomCode}` : "";
+  els.btnBackLobby.hidden = !inSession || game === "none";
+  els.roomBadge.hidden = !inSession;
+  els.roomBadge.textContent = appState.isCpuMode
+    ? "🤖 CPU戦"
+    : appState.roomCode ? `#${appState.roomCode}` : "";
+
   els.playerBadge.textContent = appState.role
     ? `${appState.role.toUpperCase()}・${appState.playerName}`
     : "未入室";
   els.playerBadge.classList.toggle("badge-p1", appState.role === "p1");
   els.playerBadge.classList.toggle("badge-p2", appState.role === "p2");
 
-  if (dbReady && !appState.isConnected && inRoom) {
-    els.reconnectBanner.hidden = false;
-  } else {
-    els.reconnectBanner.hidden = true;
-  }
-
+  updateConnectionUI(appState.isConnected);
+  syncDifficultyButtons();
   renderTurnPill();
   checkGameSoundTriggers();
 
-  if (!inRoom || game === "none") {
+  if (!inSession || game === "none") {
+    clearCpuTimer();
     destroyActiveRealtime();
     els.lobbyView.hidden = false;
     els.gameView.hidden = true;
-    els.entryControls.hidden = inRoom;
-    els.roomDashboard.hidden = !inRoom;
+    els.entryControls.hidden = inSession;
+    els.roomDashboard.hidden = !inSession;
+    els.roomInfoBar.hidden = appState.isCpuMode;
+    els.cpuModeBar.hidden = !appState.isCpuMode;
+    els.btnLeaveRoom.textContent = appState.isCpuMode ? "トップ画面へ戻る" : "この部屋から退出する";
     els.activeRoomCode.textContent = appState.roomCode || "------";
     els.p1NameDisplay.textContent = appState.roomData?.players?.p1?.name || "未参加";
     els.p2NameDisplay.textContent = appState.roomData?.players?.p2?.name || "待機中...";
@@ -393,12 +527,14 @@ function renderAll() {
     state: appState.roomData.state || getInitialStateForGame(game),
     myRole: appState.role,
     players: appState.roomData.players || {},
+    isCpuMode: appState.isCpuMode,
+    cpuLevel: appState.cpuLevel,
     sfx,
     onCommit: async (nextState) => {
       sfx.tap();
       appState.roomData.state = nextState;
       renderAll();
-      if (dbReady && appState.roomCode) {
+      if (!appState.isCpuMode && dbReady && appState.roomCode) {
         try {
           await updateGameState(appState.roomCode, nextState);
         } catch (err) {
@@ -408,7 +544,7 @@ function renderAll() {
       }
     },
     onCommitSub: async (subPath, partialData) => {
-      if (dbReady && appState.roomCode) {
+      if (!appState.isCpuMode && dbReady && appState.roomCode) {
         try {
           await updateGameSubState(appState.roomCode, subPath, partialData);
         } catch (err) {
@@ -419,6 +555,7 @@ function renderAll() {
   };
 
   if (game === "puyotet") {
+    clearCpuTimer();
     if (appState.activeRealtime?.key === "puyotet") {
       appState.activeRealtime.instance.update(ctx);
     } else {
@@ -437,6 +574,8 @@ function renderAll() {
   } else if (game === "word") {
     renderWordGame(els.gameMount, ctx);
   }
+
+  scheduleCpuTurnIfNeeded();
 }
 
 function attachRoomListener(code) {
@@ -447,7 +586,7 @@ function attachRoomListener(code) {
   if (!dbReady) return;
 
   appState.unsubscribe = subscribeRoom(code, (data) => {
-    if (!data) return;
+    if (!data || appState.isCpuMode) return;
     appState.roomData = {
       game: data.game || "none",
       players: data.players || {},
@@ -458,7 +597,7 @@ function attachRoomListener(code) {
 }
 
 async function resyncCurrentRoom() {
-  if (!dbReady || !appState.roomCode) return;
+  if (appState.isCpuMode || !dbReady || !appState.roomCode) return;
   forceReconnect();
   try {
     const latest = await fetchRoomOnce(appState.roomCode);
@@ -499,6 +638,7 @@ async function tryAutoRestore() {
       clearSession();
       return;
     }
+    appState.isCpuMode = false;
     appState.roomCode = saved.roomCode;
     appState.role = saved.role;
     appState.playerName = saved.playerName;
@@ -527,6 +667,42 @@ els.btnSoundToggle.addEventListener("click", () => {
   if (soundEnabled) sfx.tap();
 });
 
+els.cpuDiffBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    sfx.tap();
+    appState.cpuLevel = btn.dataset.level || "normal";
+    if (appState.isCpuMode && appState.roomData.players?.p2) {
+      appState.roomData.players.p2.name = getCpuName(appState.cpuLevel);
+    }
+    renderAll();
+  });
+});
+
+els.btnStartCpu.addEventListener("click", () => {
+  sfx.confirm();
+  clearCpuTimer();
+  destroyActiveRealtime();
+  if (appState.unsubscribe) {
+    appState.unsubscribe();
+    appState.unsubscribe = null;
+  }
+  const name = sanitizePlayerName(els.playerNameInput.value);
+  appState.isCpuMode = true;
+  appState.roomCode = null;
+  appState.role = "p1";
+  appState.playerName = name;
+  appState.roomData = {
+    game: "none",
+    players: {
+      p1: { name },
+      p2: { name: getCpuName(appState.cpuLevel) }
+    },
+    state: null
+  };
+  renderAll();
+  setStatus("CPU対戦モードを開始しました！好きなゲームを選んでください。");
+});
+
 els.btnCreateRoom.addEventListener("click", async () => {
   if (!dbReady) {
     setStatus("config.local.js が読み込めないためFirebaseに接続できません。", true);
@@ -537,6 +713,7 @@ els.btnCreateRoom.addEventListener("click", async () => {
   const code = generateRoomCode(6);
   try {
     await createRoomInDb(code, name);
+    appState.isCpuMode = false;
     appState.roomCode = code;
     appState.role = "p1";
     appState.playerName = name;
@@ -569,6 +746,7 @@ els.btnJoinRoom.addEventListener("click", async () => {
       setStatus(res.reason, true);
       return;
     }
+    appState.isCpuMode = false;
     appState.roomCode = code;
     appState.role = "p2";
     appState.playerName = name;
@@ -606,24 +784,27 @@ els.btnCopyLink.addEventListener("click", async () => {
 
 els.btnLeaveRoom.addEventListener("click", () => {
   sfx.tap();
+  clearCpuTimer();
   destroyActiveRealtime();
   if (appState.unsubscribe) {
     appState.unsubscribe();
     appState.unsubscribe = null;
   }
+  const wasCpu = appState.isCpuMode;
+  appState.isCpuMode = false;
   appState.roomCode = null;
   appState.role = null;
   appState.roomData = { game: "none", players: {}, state: null };
-  clearSession();
+  if (!wasCpu) clearSession();
   els.roomCodeInput.value = "";
   renderAll();
-  setStatus("部屋から退出しました。");
+  setStatus(wasCpu ? "トップ画面に戻りました。" : "部屋から退出しました。");
 });
 
 document.querySelectorAll(".game-card").forEach((btn) => {
   btn.addEventListener("click", async () => {
-    if (!appState.roomCode) {
-      setStatus("先に部屋を作成または入室してください。", true);
+    if (!appState.roomCode && !appState.isCpuMode) {
+      setStatus("先に部屋を作成・入室するか、CPU対戦を開始してください。", true);
       return;
     }
     sfx.confirm();
@@ -632,7 +813,7 @@ document.querySelectorAll(".game-card").forEach((btn) => {
     appState.roomData.game = gameKey;
     appState.roomData.state = initState;
     renderAll();
-    if (dbReady) {
+    if (!appState.isCpuMode && dbReady && appState.roomCode) {
       await setRoomGame(appState.roomCode, gameKey, initState);
     }
   });
@@ -640,20 +821,19 @@ document.querySelectorAll(".game-card").forEach((btn) => {
 
 els.btnBackLobby.addEventListener("click", async () => {
   sfx.tap();
+  clearCpuTimer();
   destroyActiveRealtime();
   appState.roomData.game = "none";
   appState.roomData.state = null;
   renderAll();
-  if (dbReady && appState.roomCode) {
+  if (!appState.isCpuMode && dbReady && appState.roomCode) {
     await setRoomGame(appState.roomCode, "none", null);
   }
 });
 
 /* ===== 別タブ・スリープ・オフライン復帰時の自動再同期 ===== */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    resyncCurrentRoom();
-  }
+  if (document.visibilityState === "visible") resyncCurrentRoom();
 });
 
 window.addEventListener("online", () => {
@@ -661,7 +841,7 @@ window.addEventListener("online", () => {
 });
 
 window.addEventListener("focus", () => {
-  if (appState.roomCode && !appState.isConnected) {
+  if (!appState.isCpuMode && appState.roomCode && !appState.isConnected) {
     resyncCurrentRoom();
   }
 });
@@ -671,10 +851,10 @@ updateSoundButton();
 if (dbReady) {
   subscribeConnection((connected) => {
     updateConnectionUI(connected);
-    if (connected && appState.roomCode) {
+    if (!appState.isCpuMode && connected && appState.roomCode) {
       fetchRoomOnce(appState.roomCode)
         .then((latest) => {
-          if (!latest) return;
+          if (!latest || appState.isCpuMode) return;
           appState.roomData = {
             game: latest.game || "none",
             players: latest.players || {},

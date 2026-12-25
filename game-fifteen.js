@@ -1,48 +1,80 @@
 export function createInitialFifteenState() {
   return {
     round: 1,
-    maxRounds: 5,
-    pot: 1,
-    picks: { p1: null, p2: null },
-    usedCards: { p1: [], p2: [] },
     scores: { p1: 0, p2: 0 },
-    lastResult: null,
-    winner: null
+    carry: 0,
+    picks: { p1: null, p2: null },
+    lastRound: null,
+    winner: null,
+    reason: ""
   };
 }
 
-export function renderFifteenGame(container, { state, myRole, players, onCommit }) {
-  container.textContent = "";
+export function applyFifteenPick(state, role, cardNum) {
+  const next = structuredClone(state);
+  if (next.winner) return next;
+  if (!next.picks) next.picks = { p1: null, p2: null };
+  if (next.picks[role] !== null && next.picks[role] !== undefined) return next;
 
-  const safeState = {
-    round: Number(state?.round ?? 1),
-    maxRounds: Number(state?.maxRounds ?? 5),
-    pot: Number(state?.pot ?? 1),
-    picks: {
-      p1: state?.picks?.p1 ?? null,
-      p2: state?.picks?.p2 ?? null
-    },
-    usedCards: {
-      p1: Array.isArray(state?.usedCards?.p1) ? state.usedCards.p1 : [],
-      p2: Array.isArray(state?.usedCards?.p2) ? state.usedCards.p2 : []
-    },
-    scores: {
-      p1: Number(state?.scores?.p1 ?? 0),
-      p2: Number(state?.scores?.p2 ?? 0)
-    },
-    lastResult: state?.lastResult ?? null,
-    winner: state?.winner ?? null
-  };
+  next.picks[role] = cardNum;
+
+  const p1 = next.picks.p1;
+  const p2 = next.picks.p2;
+  if (p1 === null || p1 === undefined || p2 === null || p2 === undefined) {
+    return next;
+  }
+
+  // 両者選択完了：勝敗判定（1は5にだけ勝つジャイアントキリングあり）
+  const pool = p1 + p2 + (next.carry ?? 0);
+  let roundWinner = "draw";
+  if (p1 !== p2) {
+    if (p1 === 1 && p2 === 5) roundWinner = "p1";
+    else if (p2 === 1 && p1 === 5) roundWinner = "p2";
+    else roundWinner = p1 > p2 ? "p1" : "p2";
+  }
+
+  let summary = "";
+  if (roundWinner === "draw") {
+    next.carry = pool;
+    summary = `両者「${p1}」で同数！呪い ${pool}pt が次ラウンドへキャリーオーバー！`;
+  } else {
+    const loser = roundWinner === "p1" ? "p2" : "p1";
+    next.scores[loser] = (next.scores[loser] ?? 0) + pool;
+    next.carry = 0;
+    const giant = (p1 === 1 && p2 === 5) || (p2 === 1 && p1 === 5);
+    summary = `${giant ? "💥下克上（1が5に勝利）！" : ""}P1:${p1} vs P2:${p2} → ${loser.toUpperCase()} に呪い +${pool}pt！`;
+
+    if (next.scores[loser] >= 15) {
+      next.winner = roundWinner;
+      next.reason = `${loser.toUpperCase()} の呪いが15pt到達！`;
+    }
+  }
+
+  next.lastRound = { round: next.round, p1, p2, winner: roundWinner, summary };
+  next.picks = { p1: null, p2: null };
+  if (!next.winner) {
+    next.round += 1;
+  }
+  return next;
+}
+
+export function renderFifteenGame(container, { state, myRole, players, isCpuMode, onCommit }) {
+  container.textContent = "";
 
   const header = document.createElement("div");
   header.className = "game-header-box";
   const h2 = document.createElement("h2");
   h2.className = "game-title-sm";
-  h2.textContent = `15の呪い（${Math.min(safeState.round, safeState.maxRounds)}/${safeState.maxRounds}R）`;
-  const potEl = document.createElement("span");
-  potEl.className = "turn-pill is-my-turn";
-  potEl.textContent = `場: ${safeState.pot} pt`;
-  header.append(h2, potEl);
+  h2.textContent = "15の呪い";
+
+  const roundPill = document.createElement("span");
+  roundPill.className = "turn-pill";
+  roundPill.textContent = `R${state.round} / 場: +${state.carry ?? 0}pt`;
+  header.append(h2, roundPill);
+
+  const ruleHint = document.createElement("p");
+  ruleHint.className = "panel-sub";
+  ruleHint.textContent = "負けた方に合計ptを加算。先に15pt以上で敗北！（※1は5にだけ勝つ / 同数は持ち越し）";
 
   const scoreBoard = document.createElement("div");
   scoreBoard.className = "score-board";
@@ -54,118 +86,67 @@ export function renderFifteenGame(container, { state, myRole, players, onCommit 
     nameEl.textContent = `${role.toUpperCase()}: ${players?.[role]?.name || "未参加"}`;
     const valEl = document.createElement("div");
     valEl.className = "score-val";
-    valEl.textContent = `${safeState.scores?.[role] ?? 0} pt`;
+    const sc = state.scores?.[role] ?? 0;
+    valEl.textContent = `${sc} / 15`;
+    if (sc >= 10) valEl.style.color = "var(--red-dark)";
     card.append(nameEl, valEl);
     scoreBoard.append(card);
   }
 
-  const info = document.createElement("p");
-  info.className = "panel-sub";
-  const myPick = safeState.picks?.[myRole];
-  const oppRole = myRole === "p1" ? "p2" : "p1";
-  const oppPicked = safeState.picks?.[oppRole] !== null && safeState.picks?.[oppRole] !== undefined;
+  container.append(header, ruleHint, scoreBoard);
 
-  if (safeState.winner) {
-    info.textContent = "全5ラウンド終了！";
-  } else if (myPick !== null && myPick !== undefined && !oppPicked) {
-    info.textContent = `あなたは「${myPick}」を選択中。相手の選択を待っています...`;
-  } else if (myPick === null || myPick === undefined) {
-    info.textContent = "1〜5から1枚選んでください（同数なら次ラウンドへ持ち越し）。";
+  if (state.lastRound?.summary) {
+    const logBox = document.createElement("div");
+    logBox.className = "word-item";
+    logBox.textContent = `R${state.lastRound.round}: ${state.lastRound.summary}`;
+    container.append(logBox);
   }
+
+  const myPick = state.picks?.[myRole];
+  const oppRole = myRole === "p1" ? "p2" : "p1";
+  const oppPicked = state.picks?.[oppRole] !== null && state.picks?.[oppRole] !== undefined;
+
+  const statusLine = document.createElement("p");
+  statusLine.className = "status-message";
+  if (state.winner) {
+    statusLine.textContent = "勝負あり！";
+  } else if (myPick !== null && myPick !== undefined) {
+    statusLine.textContent = isCpuMode
+      ? `あなたは「${myPick}」をセット！CPUが思考中…`
+      : `あなたは「${myPick}」を選択済み。相手の選択を待っています…`;
+  } else if (oppPicked) {
+    statusLine.textContent = "相手は選択済み！あなたのカードを選んでください！";
+  } else {
+    statusLine.textContent = "1〜5のカードから1枚選んでください";
+  }
+  container.append(statusLine);
 
   const hand = document.createElement("div");
   hand.className = "card-hand";
-  const used = safeState.usedCards?.[myRole] || [];
-
   for (let num = 1; num <= 5; num++) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "num-card-btn";
     btn.textContent = String(num);
-    const isUsed = used.includes(num);
-    const isChosen = myPick === num;
-    if (isChosen) btn.classList.add("is-selected");
-    btn.disabled = Boolean(safeState.winner) || isUsed || isChosen;
-
+    const isSelected = myPick === num;
+    if (isSelected) btn.classList.add("is-selected");
+    btn.disabled = Boolean(state.winner) || (myPick !== null && myPick !== undefined);
     btn.addEventListener("click", () => {
-      const next = structuredClone(safeState);
-      next.picks = {
-        p1: next.picks?.p1 ?? null,
-        p2: next.picks?.p2 ?? null
-      };
-      next.usedCards = {
-        p1: Array.isArray(next.usedCards?.p1) ? next.usedCards.p1 : [],
-        p2: Array.isArray(next.usedCards?.p2) ? next.usedCards.p2 : []
-      };
-      next.scores = {
-        p1: Number(next.scores?.p1 ?? 0),
-        p2: Number(next.scores?.p2 ?? 0)
-      };
-      next.pot = Number(next.pot ?? 1);
-      next.round = Number(next.round ?? 1);
-      next.maxRounds = Number(next.maxRounds ?? 5);
-
-      next.picks[myRole] = num;
-
-      if (next.picks.p1 !== null && next.picks.p2 !== null) {
-        const c1 = next.picks.p1;
-        const c2 = next.picks.p2;
-        next.usedCards.p1.push(c1);
-        next.usedCards.p2.push(c2);
-
-        if (c1 === c2) {
-          next.lastResult = `引き分け（両方 ${c1}）！${next.pot} pt がキャリーオーバー！`;
-          next.pot += 1;
-        } else if (c1 > c2) {
-          next.scores.p1 += next.pot;
-          next.lastResult = `P1(${c1}) > P2(${c2}) → P1 が ${next.pot} pt 獲得！`;
-          next.pot = 1;
-        } else {
-          next.scores.p2 += next.pot;
-          next.lastResult = `P2(${c2}) > P1(${c1}) → P2 が ${next.pot} pt 獲得！`;
-          next.pot = 1;
-        }
-
-        next.picks = { p1: null, p2: null };
-
-        if (next.round >= next.maxRounds) {
-          if (next.scores.p1 === next.scores.p2) {
-            next.winner = "draw";
-          } else {
-            next.winner = next.scores.p1 > next.scores.p2 ? "p1" : "p2";
-          }
-        } else {
-          next.round += 1;
-        }
-      }
-
-      onCommit(next);
+      onCommit(applyFifteenPick(state, myRole, num));
     });
-
     hand.append(btn);
   }
+  container.append(hand);
 
-  container.append(header, scoreBoard, info, hand);
-
-  if (safeState.lastResult) {
-    const lastBox = document.createElement("div");
-    lastBox.className = "word-item";
-    lastBox.textContent = `直前の結果: ${safeState.lastResult}`;
-    container.append(lastBox);
-  }
-
-  if (safeState.winner) {
+  if (state.winner) {
     const banner = document.createElement("div");
     banner.className = "result-banner";
-    banner.textContent =
-      safeState.winner === "draw"
-        ? "引き分け！"
-        : `勝者: ${players?.[safeState.winner]?.name || safeState.winner.toUpperCase()}`;
+    const winName = players?.[state.winner]?.name || state.winner.toUpperCase();
+    banner.textContent = `🏆 勝者: ${winName}（${state.reason}）`;
 
     const rematchBtn = document.createElement("button");
     rematchBtn.type = "button";
     rematchBtn.className = "btn btn-primary btn-sm";
-    rematchBtn.style.marginTop = "8px";
     rematchBtn.textContent = "もう一度遊ぶ";
     rematchBtn.addEventListener("click", () => onCommit(createInitialFifteenState()));
 

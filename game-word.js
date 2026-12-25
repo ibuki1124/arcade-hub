@@ -1,181 +1,207 @@
-import { sanitizeWordInput } from "./security.js";
+import { WORD_PROMPTS, START_WORDS } from "./word-data.js";
+import { matchesPromptRule } from "./cpu-ai.js";
 
-const TOPICS = [
-  "条件なし（自由）",
-  "3文字以上",
-  "4文字以上",
-  "ジャンル：食べ物・飲み物",
-  "ジャンル：動物・生き物"
-];
+const SMALL_TO_LARGE = {
+  ぁ: "あ", ぃ: "い", ぅ: "う", ぇ: "え", ぉ: "お",
+  ゃ: "や", ゅ: "ゆ", ょ: "よ", っ: "つ", ゎ: "わ"
+};
 
-function pickTopic() {
-  return TOPICS[Math.floor(Math.random() * TOPICS.length)];
+export function toHiragana(input) {
+  return String(input || "")
+    .trim()
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/[^ぁ-んー]/g, "");
 }
 
-function getLastCharForShiritori(word) {
-  const trimmed = word.trim();
-  if (!trimmed) return "";
-  const last = trimmed[trimmed.length - 1];
-  const smallMap = {
-    "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お",
-    "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "っ": "つ", "ー": ""
-  };
-  if (last === "ー" && trimmed.length >= 2) {
-    const prev = trimmed[trimmed.length - 2];
-    return smallMap[prev] || prev;
+export function getNextRequiredChar(word) {
+  let clean = word;
+  while (clean.endsWith("ー") && clean.length > 1) {
+    clean = clean.slice(0, -1);
   }
-  return smallMap[last] || last;
+  const last = clean[clean.length - 1] || "り";
+  return SMALL_TO_LARGE[last] || last;
+}
+
+function pickRandomPrompt(prevId = null) {
+  const candidates = WORD_PROMPTS.filter((p) => p.id !== prevId);
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 export function createInitialWordState() {
+  const firstWord = START_WORDS[Math.floor(Math.random() * START_WORDS.length)];
+  const prompt = pickRandomPrompt();
   return {
     turn: "p1",
-    topic: pickTopic(),
-    requiredStart: "",
-    history: [],
-    usedWords: [],
+    requiredChar: getNextRequiredChar(firstWord),
+    prompt,
+    history: [{ by: "sys", word: firstWord, promptLabel: "スタート語" }],
     loser: null,
     loseReason: ""
   };
 }
 
-export function renderWordGame(container, { state, myRole, players, onCommit }) {
-  container.textContent = "";
+export function applyWordAnswer(state, role, rawInput) {
+  const word = toHiragana(rawInput);
+  if (!word || word.length < 2) {
+    return { ok: false, error: "ひらがな2文字以上で入力してください。" };
+  }
+  if (!word.startsWith(state.requiredChar)) {
+    return { ok: false, error: `「${state.requiredChar}」から始まる言葉を入力してください。` };
+  }
+  const used = new Set((state.history || []).map((h) => h.word));
+  if (used.has(word)) {
+    return { ok: false, error: `「${word}」はすでに使われています！` };
+  }
+  if (state.prompt?.type === "rule" && !matchesPromptRule(word, state.prompt)) {
+    return { ok: false, error: `お題「${state.prompt.label}」の条件に合っていません！` };
+  }
 
-  const safeState = {
-    turn: state?.turn === "p2" ? "p2" : "p1",
-    topic: typeof state?.topic === "string" && state.topic ? state.topic : pickTopic(),
-    requiredStart: typeof state?.requiredStart === "string" ? state.requiredStart : "",
-    history: Array.isArray(state?.history)
-      ? state.history
-      : state?.history && typeof state.history === "object"
-        ? Object.values(state.history)
-        : [],
-    usedWords: Array.isArray(state?.usedWords)
-      ? state.usedWords
-      : state?.usedWords && typeof state.usedWords === "object"
-        ? Object.values(state.usedWords)
-        : [],
-    loser: state?.loser ?? null,
-    loseReason: typeof state?.loseReason === "string" ? state.loseReason : ""
-  };
+  const next = structuredClone(state);
+  next.history = next.history || [];
+  next.history.unshift({
+    by: role,
+    word,
+    promptLabel: state.prompt?.label || "フリー"
+  });
+
+  if (word.endsWith("ん")) {
+    next.loser = role;
+    next.loseReason = `「${word}」で「ん」がついてしまいました！`;
+    return { ok: true, state: next };
+  }
+
+  next.requiredChar = getNextRequiredChar(word);
+  next.prompt = pickRandomPrompt(state.prompt?.id);
+  next.turn = role === "p1" ? "p2" : "p1";
+  return { ok: true, state: next };
+}
+
+export function applyWordGiveUp(state, role, customReason = "") {
+  const next = structuredClone(state);
+  next.loser = role;
+  next.loseReason = customReason || "言葉が思いつかずギブアップ！";
+  return next;
+}
+
+export function renderWordGame(container, { state, myRole, players, isCpuMode, onCommit }) {
+  container.textContent = "";
 
   const header = document.createElement("div");
   header.className = "game-header-box";
   const h2 = document.createElement("h2");
   h2.className = "game-title-sm";
   h2.textContent = "ワード・スナイパー";
-  const turnText = document.createElement("span");
-  turnText.className = "turn-pill";
-  turnText.textContent = `手番: ${players?.[safeState.turn]?.name || safeState.turn.toUpperCase()}`;
-  header.append(h2, turnText);
+
+  const countBadge = document.createElement("span");
+  countBadge.className = "turn-pill";
+  countBadge.textContent = `ラリー: ${Math.max(0, (state.history?.length || 1) - 1)}回`;
+  header.append(h2, countBadge);
 
   const promptBox = document.createElement("div");
   promptBox.className = "prompt-box";
-  const topicEl = document.createElement("div");
-  topicEl.style.fontWeight = "700";
-  topicEl.textContent = `今回のお題: ${safeState.topic}`;
-  const reqEl = document.createElement("div");
-  reqEl.className = "muted-label";
-  reqEl.style.marginTop = "4px";
-  reqEl.textContent = safeState.requiredStart
-    ? `「${safeState.requiredStart}」から始まる言葉を入力（末尾「ん」はNG）`
-    : "最初の言葉を入力してください（末尾「ん」はNG）";
-  promptBox.append(topicEl, reqEl);
+  const promptTag = document.createElement("div");
+  promptTag.className = "word-prompt-tag";
+  promptTag.textContent = `今回のお題（全${WORD_PROMPTS.length}種）`;
 
-  const form = document.createElement("div");
-  form.className = "join-row";
+  const promptTitle = document.createElement("div");
+  promptTitle.className = "word-prompt-title";
+  promptTitle.textContent = `「${state.requiredChar}」から始まる【${state.prompt?.label || "フリー"}】`;
+
+  const promptHint = document.createElement("div");
+  promptHint.className = "muted-label";
+  promptHint.style.marginTop = "4px";
+  promptHint.textContent = state.prompt?.hint || "";
+
+  promptBox.append(promptTag, promptTitle, promptHint);
+  container.append(header, promptBox);
+
+  const isMyTurn = state.turn === myRole && !state.loser;
+
+  const formRow = document.createElement("div");
+  formRow.className = "join-row";
 
   const input = document.createElement("input");
   input.type = "text";
   input.className = "text-input";
-  input.maxLength = 24;
-  input.placeholder = "言葉を入力";
-  input.disabled = Boolean(safeState.loser) || safeState.turn !== myRole;
+  input.placeholder = isMyTurn
+    ? `「${state.requiredChar}」から始まる言葉（ひらがな）`
+    : isCpuMode && !state.loser
+      ? "🤖 CPUが言葉を考えています…"
+      : "相手の入力を待っています…";
+  input.disabled = !isMyTurn;
 
-  const sendBtn = document.createElement("button");
-  sendBtn.type = "button";
-  sendBtn.className = "btn btn-primary";
-  sendBtn.textContent = "送信";
-  sendBtn.disabled = Boolean(safeState.loser) || safeState.turn !== myRole;
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "button";
+  submitBtn.className = "btn btn-primary";
+  submitBtn.textContent = "送信";
+  submitBtn.disabled = !isMyTurn;
 
-  const errMsg = document.createElement("p");
-  errMsg.className = "status-message";
+  const errorMsg = document.createElement("p");
+  errorMsg.className = "status-message is-error";
+  errorMsg.style.margin = "0";
 
-  const submitWord = () => {
-    const word = sanitizeWordInput(input.value);
-    if (!word) {
-      errMsg.textContent = "言葉を入力してください。";
+  const handleSubmit = () => {
+    const res = applyWordAnswer(state, myRole, input.value);
+    if (!res.ok) {
+      errorMsg.textContent = res.error;
       return;
     }
-    if (word.endsWith("ん") || word.endsWith("ン")) {
-      const next = structuredClone(safeState);
-      next.loser = myRole;
-      next.loseReason = `「${word}」の語尾が「ん」になりました！`;
-      onCommit(next);
-      return;
-    }
-    if (safeState.usedWords.includes(word)) {
-      errMsg.textContent = `「${word}」はすでに使われています。`;
-      return;
-    }
-    if (safeState.requiredStart && !word.startsWith(safeState.requiredStart)) {
-      errMsg.textContent = `「${safeState.requiredStart}」から始まる言葉にしてください。`;
-      return;
-    }
-    if (safeState.topic === "3文字以上" && word.length < 3) {
-      errMsg.textContent = "3文字以上で入力してください。";
-      return;
-    }
-    if (safeState.topic === "4文字以上" && word.length < 4) {
-      errMsg.textContent = "4文字以上で入力してください。";
-      return;
-    }
-
-    const next = structuredClone(safeState);
-    next.usedWords = [...next.usedWords, word];
-    next.history = [
-      {
-        by: players?.[myRole]?.name || myRole.toUpperCase(),
-        word
-      },
-      ...next.history
-    ];
-    next.requiredStart = getLastCharForShiritori(word);
-    next.topic = pickTopic();
-    next.turn = myRole === "p1" ? "p2" : "p1";
-    onCommit(next);
+    errorMsg.textContent = "";
+    onCommit(res.state);
   };
 
-  sendBtn.addEventListener("click", submitWord);
+  submitBtn.addEventListener("click", handleSubmit);
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submitWord();
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      handleSubmit();
+    }
   });
 
-  form.append(input, sendBtn);
+  formRow.append(input, submitBtn);
+  container.append(formRow, errorMsg);
 
-  const historyList = document.createElement("div");
-  historyList.className = "word-history";
-  for (const item of safeState.history) {
-    if (!item || typeof item !== "object") continue;
-    const row = document.createElement("div");
-    row.className = "word-item";
-    row.textContent = `${item.by || "不明"}: ${item.word || ""}`;
-    historyList.append(row);
+  if (isMyTurn) {
+    const giveUpWrap = document.createElement("div");
+    giveUpWrap.style.display = "flex";
+    giveUpWrap.style.justifyContent = "flex-end";
+    const giveUpBtn = document.createElement("button");
+    giveUpBtn.type = "button";
+    giveUpBtn.className = "btn btn-danger-outline btn-sm";
+    giveUpBtn.textContent = "思いつかない（ギブアップ）";
+    giveUpBtn.addEventListener("click", () => {
+      onCommit(applyWordGiveUp(state, myRole));
+    });
+    giveUpWrap.append(giveUpBtn);
+    container.append(giveUpWrap);
   }
 
-  container.append(header, promptBox, form, errMsg, historyList);
+  const historyEl = document.createElement("div");
+  historyEl.className = "word-history";
+  for (const item of state.history || []) {
+    const row = document.createElement("div");
+    row.className = "word-item";
+    const who =
+      item.by === "sys"
+        ? "START"
+        : players?.[item.by]?.name || item.by.toUpperCase();
+    row.textContent = `${who}: 「${item.word}」 (${item.promptLabel || "フリー"})`;
+    historyEl.append(row);
+  }
+  container.append(historyEl);
 
-  if (safeState.loser) {
-    const winner = safeState.loser === "p1" ? "p2" : "p1";
+  if (state.loser) {
+    const winnerRole = state.loser === "p1" ? "p2" : "p1";
+    const winnerName = players?.[winnerRole]?.name || winnerRole.toUpperCase();
+    const loserName = players?.[state.loser]?.name || state.loser.toUpperCase();
+
     const banner = document.createElement("div");
     banner.className = "result-banner";
-    banner.textContent = `勝者: ${players?.[winner]?.name || winner.toUpperCase()}（${safeState.loseReason}）`;
+    banner.textContent = `🏆 勝者: ${winnerName}！（${loserName}: ${state.loseReason}）`;
 
     const rematchBtn = document.createElement("button");
     rematchBtn.type = "button";
     rematchBtn.className = "btn btn-primary btn-sm";
-    rematchBtn.style.marginTop = "8px";
     rematchBtn.textContent = "もう一度遊ぶ";
     rematchBtn.addEventListener("click", () => onCommit(createInitialWordState()));
 
